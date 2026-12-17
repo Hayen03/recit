@@ -845,7 +845,7 @@ dependencies = [
 [[package]]
 name = "formulas"
 version = "1.0.0"
-source = "git+https://github.com/Hayen03/formulas.git#d6c808d9343ced25fe0ea2945ecbd4ce56f95d74"
+source = "git+https://github.com/Hayen03/formulas.git#251efb91749d297bb29277c19cd465ac4ac9a010"
 dependencies = [
  "indexmap",
  "rand 0.10.5",
