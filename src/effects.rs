@@ -3171,7 +3171,7 @@ fn simple_notification(
     let nenv = nenv.with_parent(env).with_parent(&charenv);
     let notif = notification
         .as_ref()
-        .map(|n| Ok::<Arc<str>, anyhow::Error>(formula.resolve_formula(&n, &nenv)?.repr()))
+        .map(|n| Ok::<Arc<str>, anyhow::Error>(formula.fmt_value(&n, &nenv)?))
         .transpose()?
         .unwrap_or_else(default);
     Ok(if notif.is_empty() {
