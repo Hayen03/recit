@@ -9,7 +9,7 @@ use crate::character::Character;
 use crate::effects::Deferred;
 use crate::formula::{json_to_eval_value, mk_character_env, mk_new_condition_env, mk_new_item_env};
 use formulas::{
-    Env, EvalKey, EvalValue, FormulaEngine, split_fmt_str, value_or_formula
+    Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine, split_fmt_str, value_or_formula
 };
 use crate::json_util::{object, required_string, string_list, value_or};
 use crate::model::{ConditionInstance, ItemStack, collect_traits, eval_traits};
@@ -178,10 +178,10 @@ impl Conditional {
     /// Returns an error when generated fields have incompatible runtime types or unknown variants.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Array(arr) => {
+            EvalValue::List(arr) => {
                 return Ok(Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?));
             },
-            EvalValue::Object(obj) => obj,
+            EvalValue::Dict(obj) => obj,
             _ => bail!("Une condition doit être un tableau ou un objet"),
         };
         let kind = if let EvalValue::String(s) = data
@@ -194,24 +194,24 @@ impl Conditional {
         Ok(match kind.as_ref() {
             "et" => {
                 match data.get(&EvalKey::from("conditions")) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::And(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::And(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::And(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `conditions` d'une condition ET doit être un tableau"),
                 }
             },
             "ou" => {
                 match data.get(&EvalKey::from("conditions")) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::Or(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::Or(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::Or(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::Or(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `conditions` d'une condition OU doit être un tableau"),
                 }
@@ -481,7 +481,7 @@ fn conditional_env<'a>(
     additional_env: &'a Env<'a>,
 ) -> Result<Env<'a>> {
     let mut env = mk_character_env(character, formula, additional_env)?;
-    env.insert("page", EvalValue::Object(page_tags.clone()));
+    let _ = env.insert("page", EvalValue::Dict(page_tags.clone()));
     Ok(env.with_parent(additional_env))
 }
 
@@ -522,14 +522,14 @@ fn follow_map_path<'a>(data: &'a IndexMap<EvalKey, EvalValue>, path: &[&str]) ->
                     return None;
                 }
             },
-            (Some(EvalValue::Object(obj)), None) => {
+            (Some(EvalValue::Dict(obj)), None) => {
                 let key: EvalKey = (*key).into();
                 current = obj.get(&key);
                 if current == None {
                     return None;
                 }
             },
-            (Some(EvalValue::Array(arr)), Some(index)) => {
+            (Some(EvalValue::List(arr)), Some(index)) => {
                 current = arr.get(index);
                 if current == None {
                     return None;
@@ -617,7 +617,7 @@ impl ConditionFilter {
     /// Returns an error for malformed runtime values or unknown filter variants.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Array(arr) => {
+            EvalValue::List(arr) => {
                 return Ok(Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?));
             },
             EvalValue::String(_s) => {
@@ -626,7 +626,7 @@ impl ConditionFilter {
             EvalValue::Func(_f) => {
                 return Ok(Self::Formula(data.clone()));
             },
-            EvalValue::Object(obj) => obj,
+            EvalValue::Dict(obj) => obj,
             _ => bail!("Un filtre d'état doit être un tableau ou un objet"),
         };
         let kind = if let EvalValue::String(s) = data
@@ -639,24 +639,24 @@ impl ConditionFilter {
         Ok(match kind.as_ref() {
             "et" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::And(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::And(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::And(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre d'état ET doit être un tableau"),
                 }
             },
             "ou" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::Or(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::Or(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::Or(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::Or(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre d'état OU doit être un tableau"),
                 }
@@ -692,7 +692,7 @@ impl ConditionFilter {
             "formule" => Self::Formula(data.get(&EvalKey("formule".into())).cloned().ok_or_else(|| anyhow!("FORMULE doit inclure un champ `formule`"))?),
             "tous_les_traits" | "tous" => {
                 let traits = match data.get(&EvalKey("traits".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         arr
                             .iter()
                             .map(|val| match val {
@@ -710,7 +710,7 @@ impl ConditionFilter {
             },
             "un_des_traits" | "un" => {
                 let traits = match data.get(&EvalKey("traits".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         arr
                             .iter()
                             .map(|val| match val {
@@ -806,13 +806,13 @@ impl ConditionFilter {
                 let condition_traits = condition_env
                     .get("etat")
                     .map(|obj| {
-                        if let EvalValue::Object(obj_map) = obj {
+                        if let EvalValue::Dict(obj_map) = obj {
                             obj_map.get(&EvalKey("traits".into())).cloned()
                         } else {
                             None
                         }
                     }).expect("Condition env should have 'etat' key").expect("'etat' should have 'traits' key");
-                let EvalValue::Array(condtion_traits) = condition_traits else {
+                let EvalValue::List(condtion_traits) = condition_traits else {
                     panic!("Condition's 'etat.traits' should be an array");
                 };
                 let env = condition_env.with_parent(env);
@@ -825,13 +825,13 @@ impl ConditionFilter {
                 let condition_traits = condition_env
                     .get("etat")
                     .map(|obj| {
-                        if let EvalValue::Object(obj_map) = obj {
+                        if let EvalValue::Dict(obj_map) = obj {
                             obj_map.get(&EvalKey("traits".into())).cloned()
                         } else {
                             None
                         }
                     }).expect("Condition env should have 'etat' key").expect("'etat' should have 'traits' key");
-                let EvalValue::Array(condtion_traits) = condition_traits else {
+                let EvalValue::List(condtion_traits) = condition_traits else {
                     panic!("Condition's 'etat.traits' should be an array");
                 };
                 let env = condition_env.with_parent(env);
@@ -975,13 +975,13 @@ impl CheckFilter {
             Self::TraitAny(required) => Ok(required.iter().any(|item| traits.contains(item))),
             Self::Formula(value) => {
                 let mut env = data.clone();
-                env.insert("attribut", match attribute {
+                let _ = env.insert("attribut", match attribute {
                     Some(attr) => EvalValue::String(attr.clone()),
                     None => EvalValue::Null,
                 });
-                env.insert(
+                let _ = env.insert(
                     "traits",
-                    EvalValue::Array(traits.iter().cloned().map(EvalValue::String).collect()),
+                    EvalValue::List(traits.iter().cloned().map(EvalValue::String).collect()),
                 );
                 formula.resolve_formula_bool(value, &env).map_err(|err| anyhow!("Erreur en évaluant une formule: {}", err))
             }
@@ -1075,7 +1075,7 @@ impl ItemFilter {
     /// Returns an error for malformed runtime values or unknown filter variants.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Array(arr) => {
+            EvalValue::List(arr) => {
                 return Ok(Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?));
             },
             EvalValue::String(_s) => {
@@ -1084,7 +1084,7 @@ impl ItemFilter {
             EvalValue::Func(_f) => {
                 return Ok(Self::Formula(data.clone()));
             }
-            EvalValue::Object(obj) => obj,
+            EvalValue::Dict(obj) => obj,
             _ => bail!("Un filtre d'objet doit être un tableau ou un objet"),
         };
         let kind = if let EvalValue::String(s) = data
@@ -1097,24 +1097,24 @@ impl ItemFilter {
         Ok(match kind.as_ref() {
             "et" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::And(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::And(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::And(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre d'objet ET doit être un tableau"),
                 }
             },
             "ou" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::Or(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::Or(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::Or(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::Or(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre d'objet OU doit être un tableau"),
                 }
@@ -1178,7 +1178,7 @@ impl ItemFilter {
             }
             "tous_les_traits" | "tous" => {
                 let traits = match data.get(&EvalKey("traits".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         arr
                             .iter()
                             .map(|val| match val {
@@ -1196,7 +1196,7 @@ impl ItemFilter {
             },
             "un_des_traits" | "un" => {
                 let traits = match data.get(&EvalKey("traits".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         arr
                             .iter()
                             .map(|val| match val {
@@ -1318,13 +1318,13 @@ impl ItemFilter {
                 let stack_traits = condition_env
                     .get("objet")
                     .map(|obj| {
-                        if let EvalValue::Object(obj_map) = obj {
+                        if let EvalValue::Dict(obj_map) = obj {
                             obj_map.get(&EvalKey("traits".into())).cloned()
                         } else {
                             None
                         }
                     }).expect("Condition env should have 'objet' key").expect("'objet' should have 'traits' key");
-                let EvalValue::Array(stack_traits) = stack_traits else {
+                let EvalValue::List(stack_traits) = stack_traits else {
                     panic!("Condition's 'objet.traits' should be an array");
                 };
                 let env = condition_env.with_parent(env);
@@ -1338,13 +1338,13 @@ impl ItemFilter {
                 let stack_traits = condition_env
                     .get("objet")
                     .map(|obj| {
-                        if let EvalValue::Object(obj_map) = obj {
+                        if let EvalValue::Dict(obj_map) = obj {
                             obj_map.get(&EvalKey("traits".into())).cloned()
                         } else {
                             None
                         }
                     }).expect("Condition env should have 'objet' key").expect("'objet' should have 'traits' key");
-                let EvalValue::Array(stack_traits) = stack_traits else {
+                let EvalValue::List(stack_traits) = stack_traits else {
                     panic!("Condition's 'objet.traits' should be an array");
                 };
                 let env = condition_env.with_parent(env);
@@ -1494,7 +1494,7 @@ impl TagFilter {
     ///
     /// Returns an error for malformed runtime values or unknown filter variants.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
-        if let EvalValue::Array(arr) = data {
+        if let EvalValue::List(arr) = data {
             return Ok(Self::And(
                 arr.iter()
                     .map(|item| Self::from_dict(item))
@@ -1508,7 +1508,7 @@ impl TagFilter {
             return Ok(Self::Formula(data.clone()));
         }
         let data = match data {
-            EvalValue::Object(obj) => obj,
+            EvalValue::Dict(obj) => obj,
             _ => bail!("Un filtre de tag doit être un tableau ou un objet"),
         };
         let kind = match data.get(&EvalKey("type".into())) {
@@ -1518,24 +1518,24 @@ impl TagFilter {
         Ok(match kind.as_ref() {
             "et" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::And(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::And(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::And(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::And(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre de tag ET doit être un tableau"),
                 }
             },
             "ou" => {
                 match data.get(&EvalKey("filtres".into())) {
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         Self::Or(arr.iter().map(|item| Self::from_dict(item)).collect::<Result<Arc<_>>>()?)
                     },
                     None => Self::Or(Vec::new().into()),
-                    Some(EvalValue::Object(obj)) => {
-                        Self::Or(vec![Self::from_dict(&EvalValue::Object(obj.clone()))?].into())
+                    Some(EvalValue::Dict(obj)) => {
+                        Self::Or(vec![Self::from_dict(&EvalValue::Dict(obj.clone()))?].into())
                     },
                     _ => bail!("Le champ `filtres` d'un filtre de tag OU doit être un tableau"),
                 }
@@ -1730,14 +1730,14 @@ fn follow_path<'a>(target: &[&str], current: &str, value: &'a EvalValue) -> Resu
     if target.len() == 1 && target[0] == current {
         Ok(value)
     } else if target[0] == current {
-        if let EvalValue::Object(map) = value {
+        if let EvalValue::Dict(map) = value {
             let next = target[1];
             if let Some(next_value) = map.get(&EvalKey(next.into())) {
                 follow_path(&target[1..], next, next_value).map_err(|_err| anyhow!("Le tag {} n'existe pas", target.join(".")))
             } else {
                 bail!("Le tag {current} n'inclut pas le chemin {}", target.join("."))
             }
-        } else if let EvalValue::Array(arr) = value {
+        } else if let EvalValue::List(arr) = value {
             if let Ok(index) = target[1].parse::<usize>() {
                 if let Some(next_value) = arr.get(index) {
                     follow_path(&target[1..], target[1], next_value).map_err(|_err| anyhow!("Le tag {} n'existe pas", target.join(".")))
@@ -1775,8 +1775,8 @@ pub fn tag_env<'a>(character: &Character, tag: &str, value: &EvalValue, formula:
 /// mutating the source character, page, item, or state.
 fn tag_formula_env<'a>(tag: &str, value: &EvalValue) -> Env<'static> {
     let mut env = Env::new();
-    env.insert("tag", EvalValue::String(tag.into()));
-    env.insert("valeur", value.clone());
+    let _ = env.insert("tag", EvalValue::String(tag.into()));
+    let _ = env.insert("valeur", value.clone());
     env
 }
 

@@ -7,8 +7,8 @@ use crate::character::Character;
 use crate::effects::{Cell, Deferred, PageEffect};
 use crate::error_report::format_error;
 use crate::formula::{mk_character_base_env, mk_character_env, mk_condition_env, mk_new_condition_env, mk_page_env};
-use formulas::builtins::GLOBAL_ENV;
-use formulas::{Env, EvalKey, EvalValue, FormulaClosure, FormulaEngine, Function};
+use formulas::GLOBAL_ENV;
+use formulas::{Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine};
 use crate::images::{ImageRegistry, ImageResult, fit_in_terminal};
 use crate::model::{CheckResult, Page, PageResult, Tale, eval_cells};
 use crate::polls::{PollRequest, PollRequestData};
@@ -421,20 +421,7 @@ impl Game {
     ///
     /// `seed` controls deterministic formula randomness; `clear` selects alternate-screen clearing, `color` controls ANSI styling, and `debug` enables the tag viewer.
     pub fn new(tale: Tale, seed: Option<u64>, clear: bool, color: bool, debug: bool) -> Self {
-        let globals = {
-            let mut env = Env::new();
-            for (name, value) in &tale.functions {
-                env.insert(name.clone(), EvalValue::Func(
-                    Function::User(
-                        FormulaClosure { 
-                            definition: value.clone(), 
-                            captures: IndexMap::new().into(),
-                        }
-                    ).into()
-                ));
-            }
-            env.with_parent(&GLOBAL_ENV)
-        };
+        let globals = GLOBAL_ENV.clone();
         let formula = FormulaEngine::new(seed)
             .with_globals(globals)
             .with_capture_ignore(CAPTURE_IGNORE.iter().map(|s| Arc::from(*s)).collect());
@@ -539,10 +526,10 @@ impl Game {
 
     pub fn initial_env(formula: &mut FormulaEngine, character: &Character, env: &Env) -> Result<Env<'static>> {
         let mut base_map = IndexMap::new();
-        base_map.insert("page".into(), EvalValue::Object(IndexMap::new().into()));
-        base_map.insert("connexion".into(), EvalValue::Object(IndexMap::new().into()));
+        base_map.insert("page".into(), EvalValue::Dict(IndexMap::new().into()));
+        base_map.insert("connexion".into(), EvalValue::Dict(IndexMap::new().into()));
         base_map.insert("test".into(), EvalValue::Null);
-        let base_env = Env::from_index_map(&base_map);
+        let base_env = Env::from_index_map(&base_map)?;
         Ok(mk_character_base_env(character, formula, &base_env.merged(env))
             .with_context(|| "Construction de l'environnement initial du personnage")?
             .expand(base_env))
@@ -658,11 +645,11 @@ impl Game {
             };
             // extract page and connection tags from the environment for conditional evaluation
             let evaluated_page_tags = match base_env.get("page") {
-                Some(EvalValue::Object(tags)) => tags.clone(),
+                Some(EvalValue::Dict(tags)) => tags.clone(),
                 _ => Arc::new(IndexMap::new()),
             };
             let evaluated_connection_tags = match base_env.get("connexion") {
-                Some(EvalValue::Object(tags)) => tags.clone(),
+                Some(EvalValue::Dict(tags)) => tags.clone(),
                 _ => Arc::new(IndexMap::new()),
             };
             if !cell.applies_with_env(
@@ -838,9 +825,9 @@ impl Game {
             // connection. Keep the page-entry contract stable by exposing an empty
             // `connexion` object in that case.
             let mut empty_connection_env = Env::new();
-            empty_connection_env.insert(
+            let _ = empty_connection_env.insert(
                 "connexion",
-                EvalValue::Object(Arc::new(IndexMap::new())),
+                EvalValue::Dict(Arc::new(IndexMap::new())),
             );
             let connection_env =
                 Env::merge(&[&empty_connection_env, incoming_connection_env]).solidified();
@@ -848,14 +835,14 @@ impl Game {
 
             let cenv = if let Some(check_result) = check_result {
                 let mut env = Env::new();
-                env.insert(
+                let _ = env.insert(
                     "test",
-                    EvalValue::Object(check_result.into_dict().into()),
+                    EvalValue::Dict(check_result.into_dict().into()),
                 );
                 env
             } else {
                 let mut env = Env::new();
-                env.insert("test", EvalValue::Null);
+                let _ = env.insert("test", EvalValue::Null);
                 env
             };
             // Page tags are entry-time constants. Deliberately expose only the
@@ -1919,7 +1906,7 @@ use super::{
         Game, Interaction, PageProgress, Terminal, COMMANDS, DEBUG_COMMAND
     };
     use crate::{character::Character, formula::{mk_character_base_env, mk_character_env, mk_page_env}};
-    use formulas::{Env, EvalKey, EvalValue};
+    use formulas::{Env, Key as EvalKey, Value as EvalValue};
     use crate::model::{Tale, eval_cells};
     use anyhow::Result;
     use indexmap::IndexMap;
@@ -2055,10 +2042,10 @@ use super::{
 
     #[test]
     fn highlighted_text_accepts_interpolated_integer_colors() {
-        let mut formula = formulas::FormulaEngine::new(Some(1));
+        let mut formula = formulas::Engine::new(Some(1));
         let mut env = Env::new();
-        env.insert("couleur", EvalValue::Int(0x44CC88));
-        env.insert("pv", 7.into());
+        let _ = env.insert("couleur", EvalValue::Int(0x44CC88));
+        let _ = env.insert("pv", 7.into());
         let colored = Terminal {
             color: true,
             ..test_terminal()
@@ -2070,7 +2057,7 @@ use super::{
             ("$[${#FF4444 if pv < 5 else #44CC88}|PV : ${pv}]", 3, "255;68;68"),
             ("$[${#FF4444 if pv < 5 else #44CC88}|PV : ${pv}]", 7, "68;204;136"),
         ] {
-            env.insert("pv", pv.into());
+            let _ = env.insert("pv", pv.into());
             let value = formulas::split_fmt_str(source).unwrap();
             for text in [
                 formula.format(source.into(), &env).unwrap(),
@@ -2380,7 +2367,7 @@ use super::{
             .with_parent(&env);
         let condition = template
             .instantiate(
-                &&EvalValue::Object(IndexMap::new().into()),
+                &&EvalValue::Dict(IndexMap::new().into()),
                 &mut game.formula,
                 &env,
             )

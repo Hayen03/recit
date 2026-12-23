@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use formulas::{Env, EvalKey, EvalValue, FormulaEngine};
+use formulas::{Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine};
 use indexmap::IndexMap;
 use serde_json::Value as JsonValue;
 
@@ -14,7 +14,7 @@ pub fn mk_character_view(character: &Character, formula: &mut FormulaEngine, env
         let partial = mk_partial_character_view(character)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("personnage".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let name = character.name.as_ref().map(|s| EvalValue::from(s.clone())).unwrap_or(EvalValue::Null);
@@ -52,12 +52,12 @@ pub fn mk_character_view(character: &Character, formula: &mut FormulaEngine, env
     map.insert(EvalKey(EvalValue::from("pv")), pv);
     map.insert(EvalKey(EvalValue::from("max_moral")), max_moral);
     map.insert(EvalKey(EvalValue::from("moral")), moral);
-    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Object(attrs.into()));
-    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::Array(items.into()));
-    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::Array(etats.into()));
-    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Object(tags.into()));
+    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Dict(attrs.into()));
+    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::List(items.into()));
+    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::List(etats.into()));
+    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Dict(tags.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 
 /// As opposed to `mk_character_view`, this creates a partial view of a character, using only base attributes and ignoring calculated values.
@@ -93,12 +93,12 @@ pub fn mk_partial_character_view(character: &Character) -> Result<EvalValue> {
     map.insert(EvalKey(EvalValue::from("pv")), pv);
     map.insert(EvalKey(EvalValue::from("max_moral")), max_moral);
     map.insert(EvalKey(EvalValue::from("moral")), moral);
-    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Object(attrs.into()));
-    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::Array(items.into()));
-    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::Array(etats.into()));
-    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Object(tags.into()));
+    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Dict(attrs.into()));
+    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::List(items.into()));
+    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::List(etats.into()));
+    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Dict(tags.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 
 /// Create an environment for formula evaluation based on the character's current state.
@@ -108,7 +108,7 @@ pub fn mk_character_env(character: &Character, formula: &mut FormulaEngine, env:
         let partial = mk_partial_character_view(character)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("personnage".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let name = character.name.as_ref().map(|s| EvalValue::from(s.clone())).unwrap_or(EvalValue::Null);
@@ -160,10 +160,10 @@ pub fn mk_character_env(character: &Character, formula: &mut FormulaEngine, env:
     envmap.insert("pv".into(), pv.clone());
     envmap.insert("max_moral".into(), max_moral.clone());
     envmap.insert("moral".into(), moral.clone());
-    envmap.insert("attributs".into(), EvalValue::Object(attrs.clone().into()));
-    envmap.insert("objets".into(), EvalValue::Array(items.clone().into()));
-    envmap.insert("etats".into(), EvalValue::Array(etats.clone().into()));
-    envmap.insert("tags".into(), EvalValue::Object(tags.clone().into()));
+    envmap.insert("attributs".into(), EvalValue::Dict(attrs.clone().into()));
+    envmap.insert("objets".into(), EvalValue::List(items.clone().into()));
+    envmap.insert("etats".into(), EvalValue::List(etats.clone().into()));
+    envmap.insert("tags".into(), EvalValue::Dict(tags.clone().into()));
 
     let mut map = IndexMap::new();
     map.insert(EvalKey(EvalValue::from("nom")), name);
@@ -171,13 +171,13 @@ pub fn mk_character_env(character: &Character, formula: &mut FormulaEngine, env:
     map.insert(EvalKey(EvalValue::from("pv")), pv);
     map.insert(EvalKey(EvalValue::from("max_moral")), max_moral);
     map.insert(EvalKey(EvalValue::from("moral")), moral);
-    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Object(attrs.into()));
-    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::Array(items.into()));
-    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::Array(etats.into()));
-    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Object(tags.into()));
-    envmap.insert("personnage".into(), EvalValue::Object(map.clone().into()));
+    map.insert(EvalKey(EvalValue::from("attributs")), EvalValue::Dict(attrs.into()));
+    map.insert(EvalKey(EvalValue::from("objets")), EvalValue::List(items.into()));
+    map.insert(EvalKey(EvalValue::from("etats")), EvalValue::List(etats.into()));
+    map.insert(EvalKey(EvalValue::from("tags")), EvalValue::Dict(tags.into()));
+    envmap.insert("personnage".into(), EvalValue::Dict(map.clone().into()));
 
-    Ok(Env::from_arc(Arc::new(envmap)))
+    Ok(Env::from_arc(Arc::new(envmap))?)
 }
 /// Create a base environment for formula evaluation with only the character binding.
 /// Only contains a binding for the character under the key "personnage".
@@ -185,13 +185,13 @@ pub fn mk_character_base_env(character: &Character, formula: &mut FormulaEngine,
     let view = mk_character_view(character, formula, env)?;
     let mut envmap = IndexMap::new();
     envmap.insert("personnage".into(), view);
-    Ok(Env::from_arc(Arc::new(envmap)))
+    Ok(Env::from_arc(Arc::new(envmap))?)
 }
 /// Create an environment for formula evaluation based on the character's current state.
 /// Has a binding for the character, and for each of its properties (attributes, inventory, conditions, and story tags).
 /// Does not evaluate formulas, only constructs the environment based on the character's current state.
 pub fn mk_partial_character_env(character: &Character) -> Result<Env<'static>> {
-    let EvalValue::Object(partial) = mk_partial_character_view(character)? else {
+    let EvalValue::Dict(partial) = mk_partial_character_view(character)? else {
         bail!("Expected partial character view to be an object");
     };
 
@@ -216,9 +216,9 @@ pub fn mk_partial_character_env(character: &Character) -> Result<Env<'static>> {
     envmap.insert("etats".into(), etats.clone());
     envmap.insert("tags".into(), tags.clone());
 
-    envmap.insert("personnage".into(), EvalValue::Object(partial));
+    envmap.insert("personnage".into(), EvalValue::Dict(partial));
 
-    Ok(Env::from_arc(Arc::new(envmap)))
+    Ok(Env::from_arc(Arc::new(envmap))?)
 }
 
 /// Create a view of an item for formula evaluation.
@@ -228,7 +228,7 @@ pub fn mk_item_view(item: &ItemStack, formula: &mut FormulaEngine, env: &Env) ->
         let partial = mk_partial_item_view(item)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("objet".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let id = item.item.id.clone();
@@ -247,10 +247,10 @@ pub fn mk_item_view(item: &ItemStack, formula: &mut FormulaEngine, env: &Env) ->
     map.insert(EvalKey(EvalValue::from("nom")), name.into());
     map.insert(EvalKey(EvalValue::from("description")), description.into());
     map.insert(EvalKey(EvalValue::from("quantite")), EvalValue::from(quantity));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.into()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.into()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 /// Create a partial view of an item for formula evaluation.
 /// Does not evaluate deferred traits, name, description, or data; only includes literal values.
@@ -275,22 +275,22 @@ pub fn mk_partial_item_view(item: &ItemStack) -> Result<EvalValue> {
     map.insert(EvalKey(EvalValue::from("nom")), EvalValue::from(name));
     map.insert(EvalKey(EvalValue::from("description")), EvalValue::from(description));
     map.insert(EvalKey(EvalValue::from("quantite")), EvalValue::from(quantity));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.into()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.into()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 /// Create an environment for formula evaluation based on a specific item of the character.
 /// Extract the information from an existing env containing a character at "personnage" to ensure no differences with the character's current state.
 /// The resulting environment will have bindings for the item itself and its key properties.
 pub fn mk_item_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>> {
-    let EvalValue::Object(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
+    let EvalValue::Dict(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
         bail!("Le personnage dans `character_env` n'est pas un objet");
     };
-    let EvalValue::Array(items) = character.get(&EvalKey(EvalValue::from("objets"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
+    let EvalValue::List(items) = character.get(&EvalKey(EvalValue::from("objets"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
         bail!("Les objets dans le personnage ne sont pas un tableau");
     };
-    let EvalValue::Object(item) = items.get(item_idx).ok_or_else(|| anyhow!("Index d'objet invalide"))? else {
+    let EvalValue::Dict(item) = items.get(item_idx).ok_or_else(|| anyhow!("Index d'objet invalide"))? else {
         bail!("L'objet à l'index donné n'est pas un objet");
     };
 
@@ -298,7 +298,7 @@ pub fn mk_item_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>>
 
     let mut envmap: IndexMap<Arc<str>, EvalValue> = IndexMap::new();
 
-    if let EvalValue::Object(data) = &donnees {
+    if let EvalValue::Dict(data) = &donnees {
         for (cle, val) in data.iter() {
             let EvalKey(EvalValue::String(cle)) = cle else {
                 bail!("La clé des donnees n'est pas une chaîne");
@@ -310,39 +310,39 @@ pub fn mk_item_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>>
     }
     
     envmap.insert("id".into(), item.get(&EvalKey(EvalValue::from("id"))).ok_or_else(|| anyhow!("L'objet n'a pas d'id"))?.clone());
-    envmap.insert(Arc::from("objet"), EvalValue::Object(item.clone()));
+    envmap.insert(Arc::from("objet"), EvalValue::Dict(item.clone()));
     envmap.insert(Arc::from("nom"), item.get(&EvalKey(EvalValue::from("nom"))).ok_or_else(|| anyhow!("L'objet n'a pas de nom"))?.clone());
     envmap.insert(Arc::from("description"), item.get(&EvalKey(EvalValue::from("description"))).ok_or_else(|| anyhow!("L'objet n'a pas de description"))?.clone());
     envmap.insert(Arc::from("quantite"), item.get(&EvalKey(EvalValue::from("quantite"))).ok_or_else(|| anyhow!("L'objet n'a pas de quantite"))?.clone());
     envmap.insert(Arc::from("traits"), item.get(&EvalKey(EvalValue::from("traits"))).ok_or_else(|| anyhow!("L'objet n'a pas de traits"))?.clone());
     envmap.insert(Arc::from("donnees"), donnees);
 
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 /// Create a base environment for formula evaluation for a specific item of the character.
 /// Extract the information from an existing env containing a character at "personnage" to ensure no differences with the character's current state.
 /// Only contains a binding for the item itself under the key "objet".
 pub fn mk_item_base_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>> {
-    let EvalValue::Object(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
+    let EvalValue::Dict(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
         bail!("Le personnage dans `character_env` n'est pas un objet");
     };
-    let EvalValue::Array(items) = character.get(&EvalKey(EvalValue::from("objets"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
+    let EvalValue::List(items) = character.get(&EvalKey(EvalValue::from("objets"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
         bail!("Les objets dans le personnage ne sont pas un tableau");
     };
-    let EvalValue::Object(item) = items.get(item_idx).ok_or_else(|| anyhow!("Index d'objet invalide"))? else {
+    let EvalValue::Dict(item) = items.get(item_idx).ok_or_else(|| anyhow!("Index d'objet invalide"))? else {
         bail!("L'objet à l'index donné n'est pas un objet");
     };
     
     let mut envmap: IndexMap<Arc<str>, EvalValue> = IndexMap::new();
-    envmap.insert(Arc::from("objet"), EvalValue::Object(item.clone()));
+    envmap.insert(Arc::from("objet"), EvalValue::Dict(item.clone()));
 
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 /// Creates a partial environment for an item stack, containing its name, description, traits, data, and the item itself.
 /// Does not evaluate formulas; it only extracts the raw fields from the item stack.
 pub fn mk_partial_item_env(item: &ItemStack) -> Result<Env<'static>> {
     let view = mk_partial_item_view(item)?;
-    let EvalValue::Object(view_map) = view else {
+    let EvalValue::Dict(view_map) = view else {
         bail!("La vue partielle de l'objet n'est pas un objet");
     };
 
@@ -353,23 +353,23 @@ pub fn mk_partial_item_env(item: &ItemStack) -> Result<Env<'static>> {
 
     let mut env = Env::new();
 
-    if let EvalValue::Object(data) = data {
+    if let EvalValue::Dict(data) = data {
         for (cle, val) in data.iter() {
             let EvalKey(EvalValue::String(cle)) = cle else {
                 bail!("La clé des donnees n'est pas une chaîne");
             };
-            env.insert(cle.clone(), val.clone());
+            let _ = env.insert(cle.clone(), val.clone());
         }
     } else {
         bail!("Les donnees de l'objet ne sont pas un dict");
     }
 
-    env.insert("id", EvalValue::from(item.item.id.clone()));
-    env.insert("nom", name.clone());
-    env.insert("description", description.clone());
-    env.insert("traits", traits.clone());
-    env.insert("donnees", data.clone());
-    env.insert("objet", EvalValue::Object(view_map));
+    let _ = env.insert("id", EvalValue::from(item.item.id.clone()));
+    let _ = env.insert("nom", name.clone());
+    let _ = env.insert("description", description.clone());
+    let _ = env.insert("traits", traits.clone());
+    let _ = env.insert("donnees", data.clone());
+    let _ = env.insert("objet", EvalValue::Dict(view_map));
 
     Ok(env)
 }
@@ -378,7 +378,7 @@ pub fn mk_new_item_env(item: &ItemStack, formula: &mut FormulaEngine, env: &Env)
         let partial = mk_partial_item_view(item)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("objet".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let id = item.item.id.clone();
@@ -398,8 +398,8 @@ pub fn mk_new_item_env(item: &ItemStack, formula: &mut FormulaEngine, env: &Env)
     map.insert(EvalKey(EvalValue::from("nom")), name.clone().into());
     map.insert(EvalKey(EvalValue::from("description")), description.clone().into());
     map.insert(EvalKey(EvalValue::from("quantite")), EvalValue::from(quantity));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.clone()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.clone()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.clone()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.clone()));
 
     let mut env = Env::new();
 
@@ -407,16 +407,16 @@ pub fn mk_new_item_env(item: &ItemStack, formula: &mut FormulaEngine, env: &Env)
         let EvalKey(EvalValue::String(cle)) = cle else {
             bail!("La clé des donnees n'est pas une chaîne");
         };
-        env.insert(cle.clone(), val.clone());
+        let _ = env.insert(cle.clone(), val.clone());
     }
 
-    env.insert("id", id.into());
-    env.insert("nom", name.into());
-    env.insert("description", description.into());
-    env.insert("quantite", quantity.into());
-    env.insert("traits", EvalValue::Array(traits));
-    env.insert("donnees", EvalValue::Object(data));
-    env.insert("objet", EvalValue::Object(map.into()));
+    let _ = env.insert("id", id.into());
+    let _ = env.insert("nom", name.into());
+    let _ = env.insert("description", description.into());
+    let _ = env.insert("quantite", quantity.into());
+    let _ = env.insert("traits", EvalValue::List(traits));
+    let _ = env.insert("donnees", EvalValue::Dict(data));
+    let _ = env.insert("objet", EvalValue::Dict(map.into()));
 
     Ok(env)
 }
@@ -428,7 +428,7 @@ pub fn mk_condition_view(condition: &ConditionInstance, formula: &mut FormulaEng
         let partial = mk_partial_condition_view(condition)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("etat".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let id = condition.template.id.clone();
@@ -444,10 +444,10 @@ pub fn mk_condition_view(condition: &ConditionInstance, formula: &mut FormulaEng
     map.insert(EvalKey(EvalValue::from("id")), EvalValue::from(id));
     map.insert(EvalKey(EvalValue::from("nom")), EvalValue::from(name));
     map.insert(EvalKey(EvalValue::from("description")), EvalValue::from(description));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.into()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.into()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 /// Create a partial view of a condition for formula evaluation.
 /// Does not evaluate deferred traits, name, description, or data; only includes litxeral values.
@@ -472,23 +472,23 @@ pub fn mk_partial_condition_view(condition: &ConditionInstance) -> Result<EvalVa
     map.insert(EvalKey(EvalValue::from("id")), EvalValue::from(id));
     map.insert(EvalKey(EvalValue::from("nom")), EvalValue::from(name));
     map.insert(EvalKey(EvalValue::from("description")), EvalValue::from(description));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.into()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.into()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.into()));
 
-    Ok(EvalValue::Object(map.into()))
+    Ok(EvalValue::Dict(map.into()))
 }
 /// Create an environment for formula evaluation for a specific condition of the character.
 /// Extracts the condition at the given index from the character's "etats" array and binds it under "etat".
 /// Also binds the condition's name and description under "nom" and "description".
 /// Additionally binds the condition's quantity, traits, and data under "quantite", "traits", and "donnees".
 pub fn mk_condition_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>> {
-    let EvalValue::Object(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
+    let EvalValue::Dict(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
         bail!("Le personnage dans `character_env` n'est pas un objet");
     };
-    let EvalValue::Array(conditions) = character.get(&EvalKey(EvalValue::from("etats"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
+    let EvalValue::List(conditions) = character.get(&EvalKey(EvalValue::from("etats"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
         bail!("Les états dans le personnage ne sont pas un tableau");
     };
-    let EvalValue::Object(condition) = conditions.get(item_idx).ok_or_else(|| anyhow!("Index d'état invalide"))? else {
+    let EvalValue::Dict(condition) = conditions.get(item_idx).ok_or_else(|| anyhow!("Index d'état invalide"))? else {
         bail!("L'état à l'index donné n'est pas un objet");
     };
 
@@ -496,7 +496,7 @@ pub fn mk_condition_env(character_env: &Env, item_idx: usize) -> Result<Env<'sta
 
     let mut envmap: IndexMap<Arc<str>, EvalValue> = IndexMap::new();
 
-    if let EvalValue::Object(data) = &donnees {
+    if let EvalValue::Dict(data) = &donnees {
         for (cle, val) in data.iter() {
             let EvalKey(EvalValue::String(cle)) = cle else {
                 bail!("La clé des donnees n'est pas une chaîne");
@@ -508,39 +508,39 @@ pub fn mk_condition_env(character_env: &Env, item_idx: usize) -> Result<Env<'sta
     }
     
     envmap.insert("id".into(), condition.get(&EvalKey(EvalValue::from("id"))).ok_or_else(|| anyhow!("L'état n'a pas d'id"))?.clone());
-    envmap.insert(Arc::from("etat"), EvalValue::Object(condition.clone()));
+    envmap.insert(Arc::from("etat"), EvalValue::Dict(condition.clone()));
     envmap.insert(Arc::from("nom"), condition.get(&EvalKey(EvalValue::from("nom"))).ok_or_else(|| anyhow!("L'état n'a pas de nom"))?.clone());
     envmap.insert(Arc::from("description"), condition.get(&EvalKey(EvalValue::from("description"))).ok_or_else(|| anyhow!("L'état n'a pas de description"))?.clone());
     envmap.insert(Arc::from("traits"), condition.get(&EvalKey(EvalValue::from("traits"))).ok_or_else(|| anyhow!("L'état n'a pas de traits"))?.clone());
     envmap.insert(Arc::from("donnees"), condition.get(&EvalKey(EvalValue::from("donnees"))).ok_or_else(|| anyhow!("L'état n'a pas de donnees"))?.clone());
 
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 /// Create a minimal environment for formula evaluation for a specific condition of the character.
 /// Extracts the condition at the given index from the character's "etats" array.
 /// Only binds the condition itself under "etat".
 pub fn mk_condition_base_env(character_env: &Env, item_idx: usize) -> Result<Env<'static>> {
-    let EvalValue::Object(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
+    let EvalValue::Dict(character) = character_env.get("personnage").ok_or_else(|| anyhow!("Aucun personnage dans `character_env`"))? else {
         bail!("Le personnage dans `character_env` n'est pas un objet");
     };
-    let EvalValue::Array(conditions) = character.get(&EvalKey(EvalValue::from("etats"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
+    let EvalValue::List(conditions) = character.get(&EvalKey(EvalValue::from("etats"))).ok_or_else(|| anyhow!("Aucun objet dans le personnage"))? else {
         bail!("Les états dans le personnage ne sont pas un tableau");
     };
-    let EvalValue::Object(condition) = conditions.get(item_idx).ok_or_else(|| anyhow!("Index d'état invalide"))? else {
+    let EvalValue::Dict(condition) = conditions.get(item_idx).ok_or_else(|| anyhow!("Index d'état invalide"))? else {
         bail!("L'état à l'index donné n'est pas un objet");
     };
     
     let mut envmap: IndexMap<Arc<str>, EvalValue> = IndexMap::new();
-    envmap.insert(Arc::from("etat"), EvalValue::Object(condition.clone()));
+    envmap.insert(Arc::from("etat"), EvalValue::Dict(condition.clone()));
 
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 /// Create a minimal environment for formula evaluation for a specific condition instance.
 /// Extracts the condition's partial view and binds its name, description, traits, and data under "nom", "description", "traits", and "donnees" respectively.
 /// Also binds the entire condition under "etat".
 pub fn mk_partial_condition_env(condition: &ConditionInstance) -> Result<Env<'static>> {
     let view = mk_partial_condition_view(condition)?;
-    let EvalValue::Object(view_map) = view else {
+    let EvalValue::Dict(view_map) = view else {
         bail!("La vue partielle de l'objet n'est pas un objet");
     };
 
@@ -551,23 +551,23 @@ pub fn mk_partial_condition_env(condition: &ConditionInstance) -> Result<Env<'st
 
     let mut env = Env::new();
 
-    if let EvalValue::Object(data) = data {
+    if let EvalValue::Dict(data) = data {
         for (cle, val) in data.iter() {
             let EvalKey(EvalValue::String(cle)) = cle else {
                 bail!("La clé des donnees n'est pas une chaîne");
             };
-            env.insert(cle.clone(), val.clone());
+            let _ = env.insert(cle.clone(), val.clone());
         }
     } else {
         bail!("Les donnees de l'état ne sont pas un dict");
     }
 
-    env.insert("id", condition.template.id.clone().into());
-    env.insert("nom", name.clone());
-    env.insert("description", description.clone());
-    env.insert("traits", traits.clone());
-    env.insert("donnees", data.clone());
-    env.insert("etat", EvalValue::Object(view_map));
+    let _ = env.insert("id", condition.template.id.clone().into());
+    let _ = env.insert("nom", name.clone());
+    let _ = env.insert("description", description.clone());
+    let _ = env.insert("traits", traits.clone());
+    let _ = env.insert("donnees", data.clone());
+    let _ = env.insert("etat", EvalValue::Dict(view_map));
 
     Ok(env)
 }
@@ -576,7 +576,7 @@ pub fn mk_new_condition_env(condition: &ConditionInstance, formula: &mut Formula
         let partial = mk_partial_condition_view(condition)?;
         let mut partial_map = IndexMap::new();
         partial_map.insert("etat".into(), partial);
-        Env::from_index_map(&Arc::new(partial_map))
+        Env::from_index_map(&Arc::new(partial_map))?
             .with_parent(env)
     };
     let id = condition.template.id.clone();
@@ -597,23 +597,23 @@ pub fn mk_new_condition_env(condition: &ConditionInstance, formula: &mut Formula
         let EvalKey(EvalValue::String(cle)) = cle else {
             bail!("La clé des donnees n'est pas une chaîne");
         };
-        env.insert(cle.clone(), val.clone());
+        let _ = env.insert(cle.clone(), val.clone());
     }
 
-    env.insert("id", EvalValue::from(id.clone()));
-    env.insert("nom", EvalValue::from(name.clone()));
-    env.insert("description", EvalValue::from(description.clone()));
-    env.insert("traits", EvalValue::Array(traits.clone()));
-    env.insert("donnees", EvalValue::Object(data.clone()));
+    let _ = env.insert("id", EvalValue::from(id.clone()));
+    let _ = env.insert("nom", EvalValue::from(name.clone()));
+    let _ = env.insert("description", EvalValue::from(description.clone()));
+    let _ = env.insert("traits", EvalValue::List(traits.clone()));
+    let _ = env.insert("donnees", EvalValue::Dict(data.clone()));
 
     let mut map: IndexMap<EvalKey, EvalValue> = IndexMap::new();
     map.insert(EvalKey(EvalValue::from("id")), EvalValue::from(id));
     map.insert(EvalKey(EvalValue::from("nom")), EvalValue::from(name));
     map.insert(EvalKey(EvalValue::from("description")), EvalValue::from(description));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::Array(traits.clone()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Object(data.clone()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.clone()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.clone()));
 
-    env.insert("etat", EvalValue::Object(map.into()));
+    let _ = env.insert("etat", EvalValue::Dict(map.into()));
     Ok(env)
 }
 
@@ -626,8 +626,8 @@ pub fn mk_tale_env(tale: &IndexMap<Arc<str>, EvalValue>) -> Result<Env<'static>>
             (EvalKey(EvalValue::String(k.clone().into())), v.clone())
         })
         .collect();
-    envmap.insert(Arc::from("recit"), EvalValue::Object(data.into()));
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    envmap.insert(Arc::from("recit"), EvalValue::Dict(data.into()));
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 /// Create the minimal environment for the tale, including only the "recit" object with global data.
 pub fn mk_tale_base_env(tale: &Tale) -> Result<Env<'static>> {
@@ -637,8 +637,8 @@ pub fn mk_tale_base_env(tale: &Tale) -> Result<Env<'static>> {
             (EvalKey(EvalValue::String(k.clone().into())), v.clone())
         })
         .collect();
-    envmap.insert(Arc::from("recit"), EvalValue::Object(data.into()));
-    Ok(Env::from_index_map(&Arc::new(envmap)))
+    envmap.insert(Arc::from("recit"), EvalValue::Dict(data.into()));
+    Ok(Env::from_index_map(&Arc::new(envmap))?)
 }
 
 /// Builds the formula environment exposed by the current runtime value.
@@ -653,7 +653,7 @@ pub fn mk_connection_env(connection: &Connection, formula: &mut FormulaEngine, e
     let mut work = Env::new();
     let tags = eval_tags(&connection.tags, formula, env)
         .context("Erreur en évaluant les tags de la connexion")?;
-    work.insert("connexion", EvalValue::Object(tags.into()));
+    let _ = work.insert("connexion", EvalValue::Dict(tags.into()));
     Ok(work)
 }
 
@@ -670,7 +670,7 @@ pub fn mk_page_env(page: &Page, formula: &mut FormulaEngine, env: &Env) -> Resul
     let mut work = Env::new();
     let tags = eval_tags(&page.tags, formula, env)
         .with_context(|| format!("Erreur en évaluant les tags de la page `{}`", page.id))?;
-    work.insert("page", EvalValue::Object(tags.into()));
+    let _ = work.insert("page", EvalValue::Dict(tags.into()));
     Ok(work)
 }
 
@@ -694,14 +694,14 @@ pub fn json_to_eval_value(value: &JsonValue) -> Result<EvalValue> {
             for v in arr {
                 vec.push(json_to_eval_value(v)?);
             }
-            Ok(EvalValue::Array(vec.into()))
+            Ok(EvalValue::List(vec.into()))
         }
         JsonValue::Object(obj) => {
             let mut map = IndexMap::new();
             for (k, v) in obj {
                 map.insert(EvalKey(EvalValue::String(k.clone().into())), json_to_eval_value(v)?);
             }
-            Ok(EvalValue::Object(map.into()))
+            Ok(EvalValue::Dict(map.into()))
         }
     }
 }
@@ -743,14 +743,14 @@ pub fn eval_value_to_json(value: &EvalValue) -> Result<JsonValue> {
         EvalValue::Int(i) => Ok(JsonValue::Number((*i).into())),
         EvalValue::Float(f) => Ok(JsonValue::Number(serde_json::Number::from_f64(*f).ok_or_else(|| anyhow!("Nombre flottant invalide"))?)),
         EvalValue::String(s) => Ok(JsonValue::String(s.as_ref().into())),
-        EvalValue::Array(arr) => {
+        EvalValue::List(arr) => {
             let mut vec = Vec::with_capacity(arr.len());
             for v in arr.iter() {
                 vec.push(eval_value_to_json(v)?);
             }
             Ok(JsonValue::Array(vec))
         }
-        EvalValue::Object(obj) => {
+        EvalValue::Dict(obj) => {
             let mut map = IndexMap::new();
             for (k, v) in obj.iter() {
                 if let EvalValue::String(s) = &k.0 {

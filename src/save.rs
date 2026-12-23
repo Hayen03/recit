@@ -5,7 +5,7 @@
 //! the currently loaded tale and does not replay page effects.
 use crate::character::{Character, SavedCharacter};
 use crate::engine::{Message, PageProgress};
-use formulas::{Env, EvalValue};
+use formulas::{Env, Value as EvalValue};
 use crate::model::Tale;
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
@@ -99,6 +99,6 @@ pub fn load_state(tale: &Tale, filename: &Path) -> Result<(Character, String, St
             .into_iter()
             .map(|(k, v)| (Arc::from(k), v))
             .collect::<IndexMap<Arc<str>, EvalValue>>()
-        )
+        )?
     ))
 }

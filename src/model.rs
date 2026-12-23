@@ -9,7 +9,7 @@ use crate::engine::CAPTURE_IGNORE;
 use crate::filters::{ConditionFilter, Conditional};
 use crate::formula::{dict_to_map, json_to_eval_value, mk_character_env, mk_connection_env, mk_partial_condition_env, mk_partial_item_env, mk_tale_env};
 use formulas::{
-    Env, EvalKey, EvalValue, FormulaEngine, FormulaFunction, Parser, Tokenizer, full_formula, split_fmt_str, validate_formula_syntax, value_or_formula
+    Engine as FormulaEngine, Env, Key as EvalKey, Value as EvalValue, split_fmt_str, value_or_formula
 };
 use crate::images::ImageRegistry;
 use crate::json_util::{
@@ -74,8 +74,6 @@ pub struct Tale {
     pub synopsis: Arc<str>,
     pub title_images: Arc<[Arc<str>]>,
     pub attributes: Arc<[Arc<str>]>,
-    /// Legacy formula declarations retained for syntax-v2 compatibility.
-    pub functions: IndexMap<Arc<str>, FormulaFunction>,
     pub items: IndexMap<Arc<str>, Arc<Item>>,
     pub conditions: IndexMap<Arc<str>, Arc<ConditionTemplate>>,
     pub pages: IndexMap<Arc<str>, Page>,
@@ -120,11 +118,6 @@ impl Tale {
         // remain readable when `global` is absent so existing syntax-v2 tales can still be
         // opened and migrated in Forge.
         let has_global = root.contains_key("global");
-        let functions = if has_global {
-            IndexMap::new()
-        } else {
-            parse_formula_functions(root.get("fonctions"))?
-        };
         let pre = Cell::parse_many(root.get("avant"), "Le champ `avant`")?.into();
         let post = Cell::parse_many(root.get("apres"), "Le champ `apres`")?.into();
 
@@ -220,7 +213,6 @@ impl Tale {
             author,
             synopsis,
             attributes,
-            functions,
             items,
             conditions,
             pages,
@@ -400,7 +392,7 @@ impl Tale {
         let data: IndexMap<EvalKey, EvalValue> = self.data.iter()
             .map(|(k, v)| (EvalKey(EvalValue::String(k.clone().into())), v.clone()))
             .collect();
-        env.insert("recit", EvalValue::Object(data.into()));
+        let _ = env.insert("recit", EvalValue::Dict(data.into()));
         env
     }
 }
@@ -444,7 +436,7 @@ fn resolve_global_value(
     env: &Env,
 ) -> Result<EvalValue> {
     match value {
-        EvalValue::Array(values) => values
+        EvalValue::List(values) => values
             .iter()
             .enumerate()
             .map(|(index, value)| {
@@ -452,8 +444,8 @@ fn resolve_global_value(
                     .with_context(|| format!("Élément [{index}] de la valeur globale"))
             })
             .collect::<Result<Vec<_>>>()
-            .map(|values| EvalValue::Array(values.into())),
-        EvalValue::Object(values) => {
+            .map(|values| EvalValue::List(values.into())),
+        EvalValue::Dict(values) => {
             let mut resolved = IndexMap::with_capacity(values.len());
             for (key, value) in values.iter() {
                 resolved.insert(
@@ -462,7 +454,7 @@ fn resolve_global_value(
                         .with_context(|| format!("Champ `.{key}` de la valeur globale"))?,
                 );
             }
-            Ok(EvalValue::Object(resolved.into()))
+            Ok(EvalValue::Dict(resolved.into()))
         }
         _ => formula.resolve(value, env).map_err(|_| anyhow!("Echec lors de l'évaluation d'une formule globale")),
     }
@@ -474,7 +466,7 @@ fn eval_initial_tags(initial_tags: IndexMap<Arc<str>, EvalValue>, data: &IndexMa
     let map: IndexMap<EvalKey, EvalValue> = data.iter()
         .map(|(k, v)| (EvalKey(EvalValue::String(k.clone().into())), v.clone()))
         .collect();
-    env.insert("recit", EvalValue::Object(Arc::new(map)));
+    let _ = env.insert("recit", EvalValue::Dict(Arc::new(map)));
     let mut resolved_tags = IndexMap::new();
     for (key, value) in initial_tags {
         let resolved = resolve_initial_tags(&value, &mut formula, &env)
@@ -486,7 +478,7 @@ fn eval_initial_tags(initial_tags: IndexMap<Arc<str>, EvalValue>, data: &IndexMa
 
 fn resolve_initial_tags(value: &EvalValue, formula: &mut FormulaEngine, env: &Env) -> Result<EvalValue> {
     match value {
-        EvalValue::Array(values) => values
+        EvalValue::List(values) => values
             .iter()
             .enumerate()
             .map(|(index, value)| {
@@ -494,8 +486,8 @@ fn resolve_initial_tags(value: &EvalValue, formula: &mut FormulaEngine, env: &En
                     .with_context(|| format!("Élément [{index}] du tag initial"))
             })
             .collect::<Result<Vec<_>>>()
-            .map(|values| EvalValue::Array(values.into())),
-        EvalValue::Object(values) => {
+            .map(|values| EvalValue::List(values.into())),
+        EvalValue::Dict(values) => {
             let mut resolved = IndexMap::with_capacity(values.len());
             for (key, value) in values.iter() {
                 resolved.insert(
@@ -504,7 +496,7 @@ fn resolve_initial_tags(value: &EvalValue, formula: &mut FormulaEngine, env: &En
                         .with_context(|| format!("Champ `.{key}` du tag initial"))?,
                 );
             }
-            Ok(EvalValue::Object(resolved.into()))
+            Ok(EvalValue::Dict(resolved.into()))
         }
         _ => Ok(formula.resolve(value, env)?),
     }
@@ -553,106 +545,6 @@ fn validate_cell_references(
             }
         }
     }
-}
-
-/// Parses tale-defined formula functions from the root `fonctions` dictionary.
-///
-/// Each key is the callable function name. `parametres` is optional; omitting it makes
-/// the function variadic while `args` remains available in every function body.
-fn parse_formula_functions(
-    value: Option<&JsonValue>,
-) -> Result<IndexMap<Arc<str>, FormulaFunction>> {
-    let Some(value) = value else {
-        return Ok(IndexMap::new());
-    };
-    let definitions = object(value, "Le champ `fonctions`")?;
-    let mut functions = IndexMap::new();
-    for (name, definition) in definitions {
-        validate_formula_identifier(name, "nom de fonction")?;
-        if RESERVED_WORDS.contains(&name.as_str())
-            || matches!(
-                name.as_str(),
-                "true"
-                    | "false"
-                    | "null"
-                    | "None"
-                    | "True"
-                    | "False"
-                    | "for"
-                    | "if"
-                    | "else"
-                    | "let"
-                    | "in"
-                    | "and"
-                    | "or"
-                    | "not"
-            )
-        {
-            bail!("Le nom de fonction `{name}` est réservé");
-        }
-        let definition = object(definition, &format!("Fonction `{name}`"))?;
-        let parameters = match definition.get("parametres") {
-            None | Some(JsonValue::Null) => None,
-            Some(JsonValue::Array(values)) => {
-                let mut parameters = Vec::with_capacity(values.len());
-                for (index, value) in values.iter().enumerate() {
-                    let parameter = value.as_str().ok_or_else(|| {
-                        anyhow!("Fonction `{name}`: parametres[{index}] doit être une chaîne")
-                    })?;
-                    validate_formula_identifier(parameter, "nom de paramètre")?;
-                    if parameter == "args" {
-                        bail!("Fonction `{name}`: `args` est réservé à la liste des arguments");
-                    }
-                    if parameter != "_" && parameters
-                        .iter()
-                        .any(|existing: &Arc<str>| existing.as_ref() == parameter)
-                    {
-                        bail!("Fonction `{name}`: paramètre `{parameter}` répété");
-                    }
-                    parameters.push(parameter.into());
-                }
-                Some(parameters)
-            }
-            Some(_) => {
-                bail!("Fonction `{name}`: `parametres` doit être un tableau de chaînes ou null")
-            }
-        };
-        let body = required_string(definition, "formule", &format!("Fonction `{name}`"))?;
-        let Some(formulastr) = full_formula(&body) else  {
-            bail!("Fonction `{name}`: `formule` doit être une formule complète `${{...}}`");
-        };
-        validate_formula_syntax(&formulastr)
-            .with_context(|| format!("Fonction `{name}`: formule invalide"))?;
-        let tokens = Tokenizer::new(&formulastr)
-            .tokenize()
-            .with_context(|| format!("Fonction `{name}`: analyse lexicale impossible"))?;
-        let expr = Parser::new(tokens)
-            .parse()
-            .with_context(|| format!("Fonction `{name}`: construction de l'expression impossible"))?;
-        let func = FormulaFunction {
-            parameters: parameters.map(|names| names.into_iter().map(Into::into).collect()),
-            body: expr.into(),
-        };
-        functions.insert(
-            name.as_str().into(),
-            func,
-        );
-    }
-    Ok(functions)
-}
-
-/// Checks that a function or parameter name can be tokenized as one formula identifier.
-fn validate_formula_identifier(name: &str, label: &str) -> Result<()> {
-    let mut characters = name.chars();
-    let Some(first) = characters.next() else {
-        bail!("Un {label} ne peut pas être vide");
-    };
-    if !(first == '_' || first.is_alphabetic())
-        || !characters.all(|character| character == '_' || character.is_alphanumeric())
-    {
-        bail!("`{name}` n'est pas un {label} valide");
-    }
-    Ok(())
 }
 
 /// Parses and deduplicates the tale attribute list.
@@ -746,13 +638,14 @@ impl Item {
         env: &Env,
     ) -> Result<ItemStack> {
         let overrides = match formula.resolve_formula(&overrides, env)? {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             other => bail!("Les données d'état doivent être un dictionnaire ou être évalué en un, reçu {other}"),
         };
         let mut data = self.data.clone();
         data.extend(overrides.iter().map(|(k, v)| (k.clone(), v.clone())));
-        let mut source_env = Env::from_arc(Arc::new(dict_to_map(data.clone())?)).with_parent(env);
-        source_env.insert("id", EvalValue::String(self.id.clone()));
+        let mut source_env = Env::from_arc(Arc::new(dict_to_map(data.clone())?))?
+            .with_parent(env);
+        let _ = source_env.insert("id", EvalValue::String(self.id.clone()));
         for (key, value) in &mut data {
             *value = formula
                 .resolve_formula(value, &source_env)
@@ -762,7 +655,8 @@ impl Item {
             let EvalKey(EvalValue::String(key_str)) = key else {
                 bail!("Clé non valide dans les données de l'objet");
             };
-            source_env.insert(key_str.clone(), value.clone());
+            // ignore keys that are not valid identifiers
+            let _ = source_env.insert(key_str.clone(), value.clone());
         }
         Ok(ItemStack {
             item: self.clone(),
@@ -798,7 +692,7 @@ impl ItemStack {
                 format!(
                     "Résolution du nom de l'objet `{}` avec données {}",
                     self.item.id,
-                    EvalValue::Object(self.data.clone()).diagnostic()
+                    EvalValue::Dict(self.data.clone()).diagnostic()
                 )
             })
     }
@@ -823,7 +717,7 @@ impl ItemStack {
                 format!(
                     "Résolution de la description de l'objet `{}` avec données {}",
                     self.item.id,
-                    EvalValue::Object(self.data.clone()).diagnostic()
+                    EvalValue::Dict(self.data.clone()).diagnostic()
                 )
             })
     }
@@ -921,7 +815,7 @@ impl ConditionTemplate {
         env: &Env,
     ) -> Result<ConditionInstance> {
         let overrides = match formula.resolve_formula(&overrides, env)? {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             other => bail!("Les données d'état doivent être un dictionnaire ou être évalué en un, reçu {other}"),
         };
         let mut merged = self.data.clone();
@@ -937,23 +831,24 @@ impl ConditionTemplate {
             let cenv = {
                 let mut obj = IndexMap::new();
                 obj.insert(EvalKey("id".into()), EvalValue::String(self.id.clone()));
-                obj.insert(EvalKey("donnees".into()), EvalValue::Object(merged.clone()));
+                obj.insert(EvalKey("donnees".into()), EvalValue::Dict(merged.clone()));
 
                 let mini_env = {
                     let map = Arc::new(dict_to_map(shadow.clone())?);
-                    let mut mini_env = Env::from_arc(map).with_parent(env);
-                    mini_env.insert("etat", EvalValue::Object(Arc::from(obj.clone())));
+                    let mut mini_env = Env::from_arc(map)?
+                        .with_parent(env);
+                    let _ = mini_env.insert("etat", EvalValue::Dict(Arc::from(obj.clone())));
                     mini_env
                 };
                 let traits = eval_traits(&self.traits, formula, &mini_env)
                     .with_context(|| format!("Erreur en évaluant les traits d'une instance de l'etat {}", self.id))?;
                 obj.insert(
                     EvalKey("traits".into()),
-                    EvalValue::Array(traits),
+                    EvalValue::List(traits),
                 );
 
                 let mut cenv = Env::new();
-                cenv.insert("etat", EvalValue::Object(Arc::from(obj)));
+                let _ = cenv.insert("etat", EvalValue::Dict(Arc::from(obj)));
                 cenv.with_parent(env)
             };
             *value = formula
@@ -994,7 +889,7 @@ impl ConditionInstance {
                 format!(
                     "Résolution du nom de l'état `{}` avec données {}",
                     self.template.id,
-                    EvalValue::Object(self.data.clone()).diagnostic()
+                    EvalValue::Dict(self.data.clone()).diagnostic()
                 )
             })
     }
@@ -1013,7 +908,7 @@ impl ConditionInstance {
                 format!(
                     "Résolution de la description de l'état `{}` avec données {}",
                     self.template.id,
-                    EvalValue::Object(self.data.clone()).diagnostic()
+                    EvalValue::Dict(self.data.clone()).diagnostic()
                 )
             })
     }
@@ -1089,7 +984,7 @@ impl Check {
 
     fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             _ => bail!("Un test doit être un dictionnaire"),
         };
         let attribute = match data.get(&EvalKey(EvalValue::String("attribut".into()))) {
@@ -1103,7 +998,7 @@ impl Check {
             .cloned()
             .unwrap_or(EvalValue::Int(10));
         let traits = match data.get(&EvalKey(EvalValue::String("traits".into()))) {
-            Some(EvalValue::Array(arr)) => arr
+            Some(EvalValue::List(arr)) => arr
                 .iter()
                 .map(|v| match v {
                     EvalValue::String(s) => Ok(s.clone()),
@@ -1241,7 +1136,7 @@ impl CheckResult {
         dict.insert(EvalKey(EvalValue::String("marge".into())), EvalValue::Int(self.margin));
         dict.insert(
             EvalKey(EvalValue::String("traits".into())),
-            EvalValue::Array(self.traits.iter().cloned().map(EvalValue::String).collect()),
+            EvalValue::List(self.traits.iter().cloned().map(EvalValue::String).collect()),
         );
         dict
     }
@@ -1312,17 +1207,17 @@ impl Connection {
         match value {
             EvalValue::Null => Ok(Arc::from([])),
             EvalValue::Func(_) => Ok(Arc::from([Deferred::Formula(value.clone())])),
-            EvalValue::Object(obj) => {
-                let conn = Self::from_dict(EvalValue::Object(obj.clone()))
+            EvalValue::Dict(obj) => {
+                let conn = Self::from_dict(EvalValue::Dict(obj.clone()))
                     .with_context(|| "Erreur en parsant une connexion")?;
                 Ok(Arc::from([Deferred::Literal(conn)]))
             },
-            EvalValue::Array(arr) => arr
+            EvalValue::List(arr) => arr
                 .iter()
                 .map(|v| {
                     match v {
                         EvalValue::Func(_) => Ok(Deferred::Formula(v.clone())),
-                        EvalValue::Object(_) => {
+                        EvalValue::Dict(_) => {
                             let conn = Self::from_dict(v.clone())
                                 .with_context(|| "Erreur en parsant une connexion")?;
                             Ok(Deferred::Literal(conn))
@@ -1372,7 +1267,7 @@ impl Connection {
 
     fn from_dict(data: EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             _ => bail!("Une connexion doit être un dictionnaire"),
         };
         let destination = match data
@@ -1416,7 +1311,7 @@ impl Connection {
             .with_context(|| "Erreur en parsant les cellules d'une connexion")?
             .into();
         let tags = match data.get(&EvalKey(EvalValue::String("tags".into()))) {
-            Some(EvalValue::Object(obj)) => {
+            Some(EvalValue::Dict(obj)) => {
                 obj.iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect::<IndexMap<_, _>>()
@@ -1556,11 +1451,11 @@ impl Connection {
         // The resolved check shadows the source page's `test` while destination and
         // connection-tag formulas are evaluated. An unchecked connection exposes null.
         let mut selection_env = Env::new().with_parent(env);
-        selection_env.insert(
+        let _ = selection_env.insert(
             "test",
             check_result
                 .as_ref()
-                .map(|result| EvalValue::Object(Arc::from(result.into_dict())))
+                .map(|result| EvalValue::Dict(Arc::from(result.into_dict())))
                 .unwrap_or(EvalValue::Null),
         );
 
@@ -1673,11 +1568,11 @@ impl Page {
             .with_context(|| "Erreur en évaluant les connexions")?;
         // extract page and connection tags from the environment, defaulting to empty if not present
         let evaluated_page_tags = match env.get("page") {
-            Some(EvalValue::Object(tags)) => tags.clone(),
+            Some(EvalValue::Dict(tags)) => tags.clone(),
             _ => Arc::new(IndexMap::new()),
         };
         let evaluated_connection_tags = match env.get("connexion") {
-            Some(EvalValue::Object(tags)) => tags.clone(),
+            Some(EvalValue::Dict(tags)) => tags.clone(),
             _ => Arc::new(IndexMap::new()),
         };
         for (index, connection) in candidates.into_iter().enumerate() {
@@ -1764,12 +1659,12 @@ pub fn eval_cells(cells: &[Deferred<Cell>], formula: &mut FormulaEngine, env: &E
                 let evaluated_cell = formula.resolve_formula(f, env)
                     .with_context(|| format!("Erreur en évaluant la cellule différée `{}`", f.diagnostic()))?;
                 match evaluated_cell {
-                    EvalValue::Object(_) => {
+                    EvalValue::Dict(_) => {
                         let cell = Cell::from_dict(&evaluated_cell)
                             .with_context(|| format!("Erreur en parsant la cellule différée `{}`", f.diagnostic()))?;
                         evaluated_cells.push(cell);
                     },
-                    EvalValue::Array(arr) => {
+                    EvalValue::List(arr) => {
                         for cell_data in arr.iter() {
                             let cell = Cell::from_dict(cell_data)
                                 .with_context(|| format!("Erreur en parsant la cellule différée `{}`", f.diagnostic()))?;
@@ -1795,12 +1690,12 @@ pub fn eval_connections(connections: &[Deferred<Connection>], formula: &mut Form
                 let evaluated_conn = formula.resolve_formula(f, env)
                     .with_context(|| format!("Erreur en évaluant la connexion différée `{}`", f.diagnostic()))?;
                 match evaluated_conn {
-                    EvalValue::Object(_) => {
+                    EvalValue::Dict(_) => {
                         let conn = Connection::from_dict(evaluated_conn)
                             .with_context(|| format!("Erreur en parsant la connexion différée `{}`", f.diagnostic()))?;
                         evaluated_connections.push(conn);
                     },
-                    EvalValue::Array(arr) => {
+                    EvalValue::List(arr) => {
                         for conn_data in arr.to_vec().into_iter() {
                             let conn = Connection::from_dict(conn_data)
                                 .with_context(|| format!("Erreur en parsant la connexion différée `{}`", f.diagnostic()))?;
@@ -1819,7 +1714,7 @@ pub fn eval_connections(connections: &[Deferred<Connection>], formula: &mut Form
 /// Parses and collects data fields for a tale, resolving any formulas with the provided formula engine and environment.
 pub fn collect_data(value: Option<&JsonValue>) -> Result<EvalValue> {
     match value {
-        None | Some(JsonValue::Null) => Ok(EvalValue::Object(IndexMap::new().into())),
+        None | Some(JsonValue::Null) => Ok(EvalValue::Dict(IndexMap::new().into())),
         Some(JsonValue::Object(obj)) => obj
             .iter()
             .map(|(key, value)| {
@@ -1830,7 +1725,7 @@ pub fn collect_data(value: Option<&JsonValue>) -> Result<EvalValue> {
                 Ok((EvalKey(EvalValue::from(key.clone())), val))
             })
             .collect::<Result<IndexMap<EvalKey, EvalValue>>>()
-            .map(|map| EvalValue::Object(map.into())),
+            .map(|map| EvalValue::Dict(map.into())),
         Some(JsonValue::String(s)) => {
             let val = value_or_formula(EvalValue::String(s.clone().into()))
                 .with_context(|| "Erreur en évaluant le champ de données")?;
@@ -1883,7 +1778,7 @@ pub fn eval_traits(traits: &[Deferred<Arc<str>>], formula: &mut FormulaEngine, e
                     .with_context(|| format!("Erreur en évaluant le trait différé `{}`", f.diagnostic()))?;
                 match evaluated_trait {
                     EvalValue::String(_) => { evaluated_traits.push(evaluated_trait); },
-                    EvalValue::Array(arr) => {
+                    EvalValue::List(arr) => {
                         let arr = arr
                             .into_iter()
                             .map(|v| match v {
@@ -1917,25 +1812,6 @@ mod global_tests {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn legacy_function_parameters_allow_repeated_ignores() {
-        let definitions = json!({
-            "keep": {"parametres": ["_", "_", "value"], "formule": "${value}"}
-        });
-        let functions = parse_formula_functions(Some(&definitions)).unwrap();
-        let function = &functions["keep"];
-        assert_eq!(function.parameters.as_ref().unwrap().len(), 3);
-        let mut engine = FormulaEngine::new(Some(17));
-        assert_eq!(
-            engine.evaluate(&format!("({function})(10, 20, 30)"), &Env::new()).unwrap(),
-            EvalValue::Int(30)
-        );
-        let duplicate = json!({
-            "keep": {"parametres": ["_value", "_value"], "formule": "${_value}"}
-        });
-        assert!(parse_formula_functions(Some(&duplicate)).is_err());
-    }
-
     /// Verifies ordered one-pass initialization and function storage in `recit`.
     #[test]
     fn global_values_are_initialized_once_in_order() {
@@ -1958,7 +1834,7 @@ mod global_tests {
         assert_eq!(tale.data.get("answer"), Some(&EvalValue::Int(42)));
         assert_eq!(
             tale.data.get("nested").and_then(|value| match value {
-                EvalValue::Object(values) => values.get(&EvalKey(EvalValue::String("value".into()))),
+                EvalValue::Dict(values) => values.get(&EvalKey(EvalValue::String("value".into()))),
                 _ => None,
             }),
             Some(&EvalValue::Int(5))

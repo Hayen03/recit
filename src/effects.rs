@@ -10,7 +10,7 @@ use crate::character::Character;
 use crate::engine::{Interaction, Terminal};
 use crate::filters::{CheckFilter, ConditionFilter, Conditional, ItemFilter, TagFilter};
 use crate::formula::{dict_to_map, json_to_eval_value, mk_character_base_env, mk_character_env, mk_condition_env, mk_item_env, mk_partial_condition_env, mk_partial_item_env, resolve_formula_quantity};
-use formulas::{Env, EvalKey, EvalValue, FormulaEngine, split_fmt_str, value_or_formula};
+use formulas::{Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine, split_fmt_str, value_or_formula};
 use crate::json_util::{
     object, optional_string, required_string, required_value, value_or,
 };
@@ -128,7 +128,7 @@ impl ConditionEffect {
                             let evaled = formula.resolve_formula(f, env)?;
                             match evaled {
                                 EvalValue::String(s) => {attrs.push(s.clone());},
-                                EvalValue::Array(arr) => {
+                                EvalValue::List(arr) => {
                                     for item in arr.iter() {
                                         if let EvalValue::String(s) = item {
                                             attrs.push(s.clone());
@@ -178,7 +178,7 @@ impl ConditionEffect {
                 value,
                 filter,
             } => {
-                let mut env = Env::from_arc(dict_to_map(condition_data.clone())?.into())
+                let mut env = Env::from_arc(dict_to_map(condition_data.clone())?.into())?
                     .expand(mk_character_base_env(character, formula, env)?)
                     .with_parent(env);
                 {
@@ -187,8 +187,8 @@ impl ConditionEffect {
                         Some(attr) => EvalValue::String(attr.clone()),
                         None => EvalValue::Null,
                     });
-                    check.insert(EvalKey("traits".into()), EvalValue::Array(traits.iter().cloned().map(|s| EvalValue::String(s.into())).collect()));
-                    env.insert("test", EvalValue::Object(Arc::from(check)));
+                    check.insert(EvalKey("traits".into()), EvalValue::List(traits.iter().cloned().map(|s| EvalValue::String(s.into())).collect()));
+                    let _ = env.insert("test", EvalValue::Dict(Arc::from(check)));
                 }
                 if let Some(filter) = filter {
                     if !filter.matches(attribute, traits, &env, formula)? {
@@ -327,15 +327,15 @@ impl Cell {
         match value {
             EvalValue::Null => Ok(Vec::new()),
             EvalValue::Func(_) => Ok(vec![Deferred::Formula(value.clone())]),
-            EvalValue::Array(values) => values
+            EvalValue::List(values) => values
                 .iter()
                 .map(|value| match value {
-                    EvalValue::Object(_) => Ok(Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)),
+                    EvalValue::Dict(_) => Ok(Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)),
                     EvalValue::Func(_) => Ok(Deferred::Formula(value.clone())),
                     other => bail!("{context} doit être un tableau de cellules ou de formules, pas {other:?}"),
                 })
                 .collect::<Result<Vec<_>>>(),
-            EvalValue::Object(_) => Ok(vec![Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)]),
+            EvalValue::Dict(_) => Ok(vec![Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)]),
             _ => bail!("{context} doit être un tableau de cellules ou de formules"),
         }
     }
@@ -432,15 +432,15 @@ impl Cell {
     /// Returns an error for malformed effects, conditions, text, or metadata.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             _ => bail!("Une cellule doit être un objet"),
         };
         let effects = PageEffect::parse_many_from_value(&data.get(&EvalKey::from("effets")).unwrap_or(&EvalValue::Null))
             .with_context(|| "Erreur en parsant une cellule")?;
         let trigger = match data.get(&EvalKey::from("conditions")) {
             None | Some(EvalValue::Null) => None,
-            Some(EvalValue::Array(values)) if values.is_empty() => None,
-            Some(EvalValue::Object(values)) if values.is_empty() => None,
+            Some(EvalValue::List(values)) if values.is_empty() => None,
+            Some(EvalValue::Dict(values)) if values.is_empty() => None,
             Some(value) => Some(Conditional::from_dict(&value)?),
             //_ => bail!("Le champ `conditions` d'une cellule doit être un tableau ou un objet"),
         };
@@ -462,7 +462,7 @@ impl Cell {
         };
         let images = match data.get(&EvalKey::from("images")) {
             None | Some(EvalValue::Null) => Vec::new(),
-            Some(EvalValue::Array(arr)) => {
+            Some(EvalValue::List(arr)) => {
                 let mut def = Vec::new();
                 for item in arr.iter() {
                     match item {
@@ -579,11 +579,11 @@ impl Cell {
     ) -> Result<CellResult> {
         // extract page and connection tags from the environment for conditional evaluation
         let page_tags = env.get("page").and_then(|v| match v {
-            EvalValue::Object(map) => Some(map.clone()),
+            EvalValue::Dict(map) => Some(map.clone()),
             _ => None,
         }).unwrap_or_else(|| IndexMap::new().into());
         let connection_tags = env.get("connexion").and_then(|v| match v {
-            EvalValue::Object(map) => Some(map.clone()),
+            EvalValue::Dict(map) => Some(map.clone()),
             _ => None,
         }).unwrap_or_else(|| IndexMap::new().into());
         if !self.applies_with_env(character, page_tags, connection_tags, tale, formula, env)? {
@@ -620,7 +620,7 @@ pub fn page_effect_builder(val: &EvalValue, formula: &mut FormulaEngine, env: &E
                 .call(&[], formula, env)
                 .context("Évaluation de la formule qui construit les effets de la cellule")?;
             match res {
-                EvalValue::Array(values) => values
+                EvalValue::List(values) => values
                     .iter()
                     .enumerate()
                     .map(|(index, value)| {
@@ -633,7 +633,7 @@ pub fn page_effect_builder(val: &EvalValue, formula: &mut FormulaEngine, env: &E
                         })
                     })
                     .collect::<Result<Vec<_>>>(),
-                object @ EvalValue::Object(_) => Ok(vec![PageEffect::from_dict(&object)
+                object @ EvalValue::Dict(_) => Ok(vec![PageEffect::from_dict(&object)
                     .with_context(|| {
                         format!(
                             "Construction de l'effet dynamique produit sous la forme {}",
@@ -863,15 +863,15 @@ impl PageEffect {
         match value {
             EvalValue::Null => Ok(Vec::new()),
             EvalValue::Func(_) => Ok(vec![Deferred::Formula(value.clone())]),
-            EvalValue::Array(values) => values
+            EvalValue::List(values) => values
                 .iter()
                 .map(|value| match value {
-                    EvalValue::Object(_) => Ok(Deferred::Literal(Self::from_dict(value)?)),
+                    EvalValue::Dict(_) => Ok(Deferred::Literal(Self::from_dict(value)?)),
                     EvalValue::Func(_) => Ok(Deferred::Formula(value.clone())),
                     other => bail!("Le champ `effets` d'une cellule doit être un tableau d'objets ou de formules, pas {other:?}"),
                 })
                 .collect::<Result<Vec<_>>>(),
-            EvalValue::Object(_) => Ok(vec![Deferred::Literal(Self::from_dict(value)?)]),
+            EvalValue::Dict(_) => Ok(vec![Deferred::Literal(Self::from_dict(value)?)]),
             _ => bail!("Le champ `effets` d'une cellule doit être un tableau d'objets ou de formules"),
         }
     }
@@ -885,7 +885,7 @@ impl PageEffect {
                     let res = f.clone().call(&[], formula, env)
                         .with_context(|| "Évaluation de la formule qui construit les effets de la cellule")?;
                     match res {
-                        EvalValue::Array(values) => {
+                        EvalValue::List(values) => {
                             for (index, value) in values.iter().enumerate() {
                                 effects.push(PageEffect::from_dict(value).with_context(|| {
                                     format!(
@@ -896,7 +896,7 @@ impl PageEffect {
                                 })?);
                             }
                         },
-                        object @ EvalValue::Object(_) => {
+                        object @ EvalValue::Dict(_) => {
                             effects.push(PageEffect::from_dict(&object).with_context(|| {
                                 format!(
                                     "Construction de l'effet dynamique produit sous la forme {}",
@@ -1210,7 +1210,7 @@ impl PageEffect {
     /// Returns an error for unknown effect types, missing required fields, or incompatible runtime values.
     pub fn from_dict(data: &EvalValue) -> Result<Self> {
         let data = match data {
-            EvalValue::Object(map) => map,
+            EvalValue::Dict(map) => map,
             _ => bail!("Un effet de page doit être un objet"),
         };
         let kind = match data.get(&EvalKey::from("type")) {
@@ -1235,8 +1235,8 @@ impl PageEffect {
                     }
                 },
                 data: match data.get(&EvalKey::from("donnees")) {
-                    Some(EvalValue::Object(obj)) => EvalValue::Object(obj.clone()),
-                    Some(EvalValue::Null) | None => EvalValue::Object(IndexMap::new().into()),
+                    Some(EvalValue::Dict(obj)) => EvalValue::Dict(obj.clone()),
+                    Some(EvalValue::Null) | None => EvalValue::Dict(IndexMap::new().into()),
                     Some(EvalValue::Func(f)) => EvalValue::Func(f.clone()),
                     _ => bail!("Le champ `donnees` d'AJOUTER_ETAT doit être un objet, une formule, ou null"),
                 },
@@ -1256,8 +1256,8 @@ impl PageEffect {
                         .ok_or_else(|| anyhow!("MODIFIER_ETAT doit inclure un filtre"))?,
                 )?,
                 data: match data.get(&EvalKey::from("donnees")) {
-                    Some(EvalValue::Object(obj)) => EvalValue::Object(obj.clone()),
-                    Some(EvalValue::Null) | None => EvalValue::Object(IndexMap::new().into()),
+                    Some(EvalValue::Dict(obj)) => EvalValue::Dict(obj.clone()),
+                    Some(EvalValue::Null) | None => EvalValue::Dict(IndexMap::new().into()),
                     Some(EvalValue::Func(f)) => EvalValue::Func(f.clone()),
                     _ => bail!("Le champ `donnees` de MODIFIER_ETAT doit être un objet, une formule, ou null"),
                 },
@@ -1278,7 +1278,7 @@ impl PageEffect {
                 let path = match data.get(&EvalKey::from("chemin")) {
                     Some(EvalValue::String(s)) if s.is_empty() => None,
                     Some(EvalValue::String(s)) => Some(s.clone()),
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         let mut path_parts = Vec::new();
                         for part in arr.iter() {
                             match part {
@@ -1316,7 +1316,7 @@ impl PageEffect {
                 let path = match data.get(&EvalKey::from("chemin")) {
                     Some(EvalValue::String(s)) if s.is_empty() => None,
                     Some(EvalValue::String(s)) => Some(s.clone()),
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         let mut path_parts = Vec::new();
                         for part in arr.iter() {
                             match part {
@@ -1353,8 +1353,8 @@ impl PageEffect {
                     .cloned()
                     .unwrap_or(EvalValue::Int(1)),
                 data: match data.get(&EvalKey::from("donnees")) {
-                    Some(EvalValue::Object(obj)) => EvalValue::Object(obj.clone()),
-                    Some(EvalValue::Null) | None => EvalValue::Object(IndexMap::new().into()),
+                    Some(EvalValue::Dict(obj)) => EvalValue::Dict(obj.clone()),
+                    Some(EvalValue::Null) | None => EvalValue::Dict(IndexMap::new().into()),
                     Some(EvalValue::Func(f)) => EvalValue::Func(f.clone()),
                     _ => bail!("Le champ `donnees` d'AJOUTER_OBJET doit être un objet, une formule, ou null"),
                 },
@@ -1377,8 +1377,8 @@ impl PageEffect {
                         .ok_or_else(|| anyhow!("MODIFIER_OBJET doit inclure un filtre"))?,
                 )?,
                 data: match data.get(&EvalKey::from("donnees")) {
-                    Some(EvalValue::Object(obj)) => EvalValue::Object(obj.clone()),
-                    Some(EvalValue::Null) | None => EvalValue::Object(IndexMap::new().into()),
+                    Some(EvalValue::Dict(obj)) => EvalValue::Dict(obj.clone()),
+                    Some(EvalValue::Null) | None => EvalValue::Dict(IndexMap::new().into()),
                     Some(EvalValue::Func(f)) => EvalValue::Func(f.clone()),
                     _ => bail!("Le champ `donnees` de MODIFIER_OBJET doit être un objet, une formule, ou null"),
                 },
@@ -1508,7 +1508,7 @@ impl PageEffect {
                 path: match data.get(&EvalKey::from("chemin")) {
                     Some(EvalValue::String(s)) if s.is_empty() => Some("".into()),
                     Some(EvalValue::String(s)) => Some(split_fmt_str(&s)?),
-                    Some(EvalValue::Array(arr)) => {
+                    Some(EvalValue::List(arr)) => {
                         let mut path_parts = Vec::new();
                         for part in arr.iter() {
                             match part {
@@ -1545,16 +1545,16 @@ impl PageEffect {
                 },
                 choices: {
                     let choices_source = data.get(&EvalKey::from("choix")).and_then(|v| match v {
-                        EvalValue::Array(_) => Some(v.clone()),
+                        EvalValue::List(_) => Some(v.clone()),
                         EvalValue::Func(_) => Some(v.clone()),
                         _ => None,
                     });
                     if let Some(source) = choices_source {
-                        if let EvalValue::Array(arr) = source {
+                        if let EvalValue::List(arr) = source {
                             let mut choices = Vec::new();
                             for choice in arr.iter() {
                                 let choice_data = match choice {
-                                    EvalValue::Object(map) => map,
+                                    EvalValue::Dict(map) => map,
                                     _ => bail!("Un choix de DEMANDER doit être un objet"),
                                 };
                                 let value = match choice_data.get(&EvalKey::from("valeur")) {
@@ -1637,13 +1637,13 @@ impl PageEffect {
                     Some(Deferred::Formula(EvalValue::Func(f))) => {
                         let resolved_choices = EvalValue::Func(f.clone()).call(&[], formula, env)?;
                         match resolved_choices {
-                            EvalValue::Array(arr) if arr.is_empty() => None,
-                            EvalValue::Array(arr) => Some(
+                            EvalValue::List(arr) if arr.is_empty() => None,
+                            EvalValue::List(arr) => Some(
                                 arr.iter()
                                     .cloned()
                                     .map(|choice| {
                                         match choice {
-                                            EvalValue::Object(data) => {
+                                            EvalValue::Dict(data) => {
                                                 let Some(value) = data.get(&EvalKey("valeur".into())).cloned() else {
                                                     bail!("Un choix de DEMANDER doit inclure un champ `valeur`")
                                                 };
@@ -1918,8 +1918,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.hp));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.hp));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -1948,9 +1948,9 @@ impl PageEffect {
                 *character.attributes.get_mut(attribute).expect("vérifié") += amount;
                 let new_value = character.attributes.get(attribute).cloned().unwrap_or(0);
                 let mut nenv = Env::new();
-                nenv.insert("attribut", EvalValue::String(attribute.clone()));
-                nenv.insert("ancienne", EvalValue::Int(old_value));
-                nenv.insert("valeur", EvalValue::Int(new_value));
+                let _ = nenv.insert("attribut", EvalValue::String(attribute.clone()));
+                let _ = nenv.insert("ancienne", EvalValue::Int(old_value));
+                let _ = nenv.insert("valeur", EvalValue::Int(new_value));
                 let charenv = mk_character_env(character, formula, oenv)?;
                 let nenv = nenv.with_parent(oenv).with_parent(&charenv);
                 let notif = notification
@@ -1976,9 +1976,9 @@ impl PageEffect {
                 let ancienne = character.attributes.get(attribute).cloned().unwrap_or(0);
                 character.attributes.insert(attribute.clone(), amount);
                 let mut nenv = Env::new();
-                nenv.insert("attribut", EvalValue::String(attribute.clone()));
-                nenv.insert("ancienne", EvalValue::Int(ancienne));
-                nenv.insert("valeur", EvalValue::Int(amount));
+                let _ = nenv.insert("attribut", EvalValue::String(attribute.clone()));
+                let _ = nenv.insert("ancienne", EvalValue::Int(ancienne));
+                let _ = nenv.insert("valeur", EvalValue::Int(amount));
                 let charenv = mk_character_env(character, formula, oenv)?;
                 let nenv = nenv.with_parent(oenv).with_parent(&charenv);
                 let notif = notification
@@ -2005,8 +2005,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.hp));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.hp));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2037,8 +2037,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.max_hp));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.max_hp));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2069,8 +2069,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.max_hp));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.max_hp));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2099,8 +2099,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.morale));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.morale));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2131,8 +2131,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.max_morale));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.max_morale));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2163,8 +2163,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.max_morale));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.max_morale));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2193,8 +2193,8 @@ impl PageEffect {
                     return Ok(PageEffectResult {
                         next_page: {
                             let mut env = Env::new().with_parent(&base_env);
-                            env.insert("ancienne", EvalValue::Int(old_value));
-                            env.insert("valeur", EvalValue::Int(character.morale));
+                            let _ = env.insert("ancienne", EvalValue::Int(old_value));
+                            let _ = env.insert("valeur", EvalValue::Int(character.morale));
                             death.as_ref().map(|val| formula.fmt_value(val, &env)).transpose()?
                         },
                         ..PageEffectResult::default()
@@ -2257,9 +2257,9 @@ impl PageEffect {
                     *tag = res.clone();
                     if let Some(notif) = notification {
                         let mut nenv = mk_character_env(character, formula, oenv)?.with_parent(&oenv);
-                        nenv.insert("tag", EvalValue::String(destination.clone()));
-                        nenv.insert("valeur", res.clone());
-                        nenv.insert("ancienne", old_value);
+                        let _ = nenv.insert("tag", EvalValue::String(destination.clone()));
+                        let _ = nenv.insert("valeur", res.clone());
+                        let _ = nenv.insert("ancienne", old_value);
                         let notif = formula.fmt_value(notif, &nenv)?;
                         if !notif.is_empty() {
                             return Ok(PageEffectResult {
@@ -2380,7 +2380,7 @@ impl PageEffect {
         env: &Env,
     ) -> Result<PageEffectResult> {
         let updates = match formula.resolve_formula(&updates, env)? {
-            EvalValue::Object(map) => map.clone(),
+            EvalValue::Dict(map) => map.clone(),
             other => bail!("Les données d'état doivent être un dictionnaire ou être évalué en un, reçu {other}"),
         };
         let base_env = mk_character_base_env(character, formula, env)?.with_parent(env);
@@ -2395,7 +2395,7 @@ impl PageEffect {
         //let base_env = env.merged(&character.env());
         let mut notifs = Vec::new();
         for index in indices {
-            let old_metadata = EvalValue::Object(character.conditions[index].data.clone());
+            let old_metadata = EvalValue::Dict(character.conditions[index].data.clone());
             let env = mk_partial_condition_env(&character.conditions[index])
                 .with_context(|| "Erreur en construisant l'environement d'objet dans l'effet 'modifier etat'")?
                 .expand(mk_character_base_env(character, formula, env)?).with_parent(env);
@@ -2411,7 +2411,7 @@ impl PageEffect {
             character.fix_morale(formula, &env)?;
             let name = character.conditions[index].actual_name(formula, &base_env)?;
             let mut nenv = Env::new();
-            nenv.insert("ancienne", old_metadata);
+            let _ = nenv.insert("ancienne", old_metadata);
             let charenv = mk_character_env(character, formula, &env)?;
             let nenv = condition_notification_env(&charenv, index, &base_env)?
                 .expand(charenv)
@@ -2491,9 +2491,9 @@ impl PageEffect {
             let charenv = mk_character_base_env(character, formula, oenv)?;
             let nenv = item_notification_env(&charenv, index, &base_env)?;
             let mut nenv = charenv.expand(nenv);
-            nenv.insert("ancienne", EvalValue::Int(old_value));
-            nenv.insert("valeur", EvalValue::Int(new_qt));
-            nenv.insert("retires", EvalValue::Int(removed));
+            let _ = nenv.insert("ancienne", EvalValue::Int(old_value));
+            let _ = nenv.insert("valeur", EvalValue::Int(new_qt));
+            let _ = nenv.insert("retires", EvalValue::Int(removed));
             let notif = notification
                 .as_ref()
                 .map(|n| formula.fmt_value(n, &nenv))
@@ -2527,7 +2527,7 @@ impl PageEffect {
         oenv: &Env,
     ) -> Result<PageEffectResult> {
         let updates = match formula.resolve_formula(&updates, oenv)? {
-            EvalValue::Object(map) => map.clone(),
+            EvalValue::Dict(map) => map.clone(),
             other => bail!("Les données d'état doivent être un dictionnaire ou être évalué en un, reçu {other}"),
         };
         let base_env = mk_character_base_env(character, formula, oenv)?.with_parent(oenv);
@@ -2544,7 +2544,7 @@ impl PageEffect {
         //let base_env = env.merged(&character.env());
         let mut notifs = Vec::new();
         for index in indices {
-            let old_metadata = EvalValue::Object(character.inventory[index].data.clone());
+            let old_metadata = EvalValue::Dict(character.inventory[index].data.clone());
             let env = mk_character_base_env(character, formula, oenv)?.with_parent(oenv);
             let ienv = mk_partial_item_env(&character.inventory[index])
                 .with_context(|| "Erreur en évaluant l'environement d'objet pour l'effet 'modifier objet'")?;
@@ -2556,7 +2556,7 @@ impl PageEffect {
             }
             let name = character.inventory[index].actual_name(formula, &base_env)?;
             let mut nenv = Env::new();
-            nenv.insert("ancienne", old_metadata);
+            let _ = nenv.insert("ancienne", old_metadata);
             let charenv = mk_character_base_env(character, formula, oenv)?;
             let inenv = item_notification_env(&charenv, index, &base_env)?;
             let nenv = charenv.expand(inenv)
@@ -2646,7 +2646,7 @@ fn resolve_tag_path(
 
 /// Converts a resolved path back to the list exposed to formulas and notifications.
 fn tag_path_value(path: &[TagPathSegment]) -> EvalValue {
-    EvalValue::Array(
+    EvalValue::List(
         path.iter()
             .map(|segment| match segment {
                 TagPathSegment::Key(key) => EvalValue::String(key.clone()),
@@ -2667,12 +2667,12 @@ fn nested_tag_value(
         return Ok(Some(current.clone()));
     };
     match (current, segment) {
-        (EvalValue::Object(values), TagPathSegment::Key(key)) => match values.get(&EvalKey(key.clone().into())) {
+        (EvalValue::Dict(values), TagPathSegment::Key(key)) => match values.get(&EvalKey(key.clone().into())) {
             Some(value) => nested_tag_value(value, remaining, create_path),
             None if remaining.is_empty() || create_path => Ok(None),
             None => bail!("La clé intermédiaire `{key}` du chemin n'existe pas"),
         },
-        (EvalValue::Array(values), TagPathSegment::Index(index)) => match values.get(*index) {
+        (EvalValue::List(values), TagPathSegment::Index(index)) => match values.get(*index) {
             Some(value) => nested_tag_value(value, remaining, create_path),
             None if create_path => Ok(None),
             None => bail!(
@@ -2695,8 +2695,8 @@ fn nested_tag_value(
 /// Creates the container needed by the next path component.
 fn container_for(segment: &TagPathSegment) -> EvalValue {
     match segment {
-        TagPathSegment::Key(_) => EvalValue::Object(IndexMap::new().into()),
-        TagPathSegment::Index(_) => EvalValue::Array(Vec::new().into()),
+        TagPathSegment::Key(_) => EvalValue::Dict(IndexMap::new().into()),
+        TagPathSegment::Index(_) => EvalValue::List(Vec::new().into()),
     }
 }
 
@@ -2715,7 +2715,7 @@ fn write_nested_tag_value(
         *current = container_for(segment);
     }
     match (current, segment) {
-        (EvalValue::Object(values), TagPathSegment::Key(key)) => {
+        (EvalValue::Dict(values), TagPathSegment::Key(key)) => {
             let work = Arc::make_mut(values);
             if remaining.is_empty() {
                 work.insert(EvalKey(key.clone().into()), value);
@@ -2735,7 +2735,7 @@ fn write_nested_tag_value(
                 create_path,
             )
         }
-        (EvalValue::Array(values), TagPathSegment::Index(index)) => {
+        (EvalValue::List(values), TagPathSegment::Index(index)) => {
             if *index >= values.len() {
                 if !create_path {
                     bail!(
@@ -2813,8 +2813,8 @@ fn apply_set_tags(
         let resolved_path = formula.fmt_value(id, &base_env)?;
         let destination = character.find_tag_value(&resolved_path, create_path, EvalValue::Null)?;
         let old_value = destination.clone();
-        base_env.insert("tag", EvalValue::String(resolved_path.clone()));
-        base_env.insert("valeur", destination.clone());
+        let _ = base_env.insert("tag", EvalValue::String(resolved_path.clone()));
+        let _ = base_env.insert("valeur", destination.clone());
         let resolved_value = formula.resolve_formula(value, &base_env)?;
         *destination = resolved_value.clone();
         let notif_env = mk_character_base_env(character, formula, env)?
@@ -2844,8 +2844,8 @@ fn apply_set_tags(
             .unwrap_or(EvalValue::Null);
         let charenv = mk_character_env(character, formula, env)?;
         let mut effect_env = charenv.merged(env);
-        effect_env.insert("tag", EvalValue::String(tag.clone()));
-        effect_env.insert("valeur", root_old.clone());
+        let _ = effect_env.insert("tag", EvalValue::String(tag.clone()));
+        let _ = effect_env.insert("valeur", root_old.clone());
 
         let (old_value, resolved, resolved_path, root_new) = if let Some(path) = &path {
             if !tag_exists && !create_path {
@@ -2857,8 +2857,8 @@ fn apply_set_tags(
             let path_value = tag_path_value(&resolved_path);
             let old_value = nested_tag_value(&root_old, &resolved_path, create_path)?
                 .unwrap_or(EvalValue::Null);
-            effect_env.insert("chemin", path_value.clone());
-            effect_env.insert("valeur", old_value.clone());
+            let _ = effect_env.insert("chemin", path_value.clone());
+            let _ = effect_env.insert("valeur", old_value.clone());
             let resolved = formula.resolve_formula(value, &effect_env)?;
             let mut root_new = root_old;
             write_nested_tag_value(
@@ -2878,7 +2878,7 @@ fn apply_set_tags(
             .expand(tag_notification_env(&tag, resolved, old_value))
             .with_parent(env);
         if let Some(path) = resolved_path {
-            notif_env.insert("chemin", path);
+            let _ = notif_env.insert("chemin", path);
         }
         let notice = notification.clone()
             .map(|text| formula.fmt_value(text, &notif_env))
@@ -2914,15 +2914,15 @@ fn apply_increment_tags(
         let resolved_path = formula.fmt_value(id, &base_env)?;
         let destination = character.find_tag_value(&resolved_path, create_path, EvalValue::Int(0))?;
         let old_value = destination.clone();
-        base_env.insert("tag", EvalValue::String(resolved_path.clone()));
-        base_env.insert("valeur", destination.clone());
+        let _ = base_env.insert("tag", EvalValue::String(resolved_path.clone()));
+        let _ = base_env.insert("valeur", destination.clone());
         let resolved_value = formula.resolve_formula(amount, &base_env)?;
         let result = destination.try_add(&resolved_value)?;
         *destination = result.clone();
         let mut notif_env = mk_character_base_env(character, formula, env)?
             .expand(tag_notification_env(&resolved_path, result, old_value))
             .with_parent(env);
-        notif_env.insert("valeur", resolved_value);
+        let _ = notif_env.insert("valeur", resolved_value);
         let notice = notification
             .map(|text| formula.fmt_value(text, &notif_env))
             .transpose()?
@@ -2953,8 +2953,8 @@ fn apply_increment_tags(
             });
         let charenv = mk_character_env(character, formula, env)?;
         let mut effect_env = charenv.merged(env);
-        effect_env.insert("tag", EvalValue::String(tag.clone()));
-        effect_env.insert("valeur", root_old.clone());
+        let _ = effect_env.insert("tag", EvalValue::String(tag.clone()));
+        let _ = effect_env.insert("valeur", root_old.clone());
 
         let (old_value, resolved, increment, resolved_path, root_new) = if let Some(path) = &path {
             if !tag_exists && !create_path {
@@ -2966,8 +2966,8 @@ fn apply_increment_tags(
             let path_value = tag_path_value(&resolved_path);
             let old_value = nested_tag_value(&root_old, &resolved_path, create_path)?
                 .unwrap_or(EvalValue::Int(0));
-            effect_env.insert("chemin", path_value.clone());
-            effect_env.insert("valeur", old_value.clone());
+            let _ = effect_env.insert("chemin", path_value.clone());
+            let _ = effect_env.insert("valeur", old_value.clone());
             let increment = formula.resolve_formula(amount, &effect_env)?;
             let resolved = old_value.clone().try_add(&increment)?;
             let mut root_new = root_old;
@@ -3000,9 +3000,9 @@ fn apply_increment_tags(
         let mut notif_env = mk_character_base_env(character, formula, env)?
             .expand(tag_notification_env(&tag, resolved, old_value))
             .with_parent(env);
-        notif_env.insert("montant", increment);
+        let _ = notif_env.insert("montant", increment);
         if let Some(path) = resolved_path {
-            notif_env.insert("chemin", path);
+            let _ = notif_env.insert("chemin", path);
         }
         let notice = notification.clone()
             .map(|text| formula.fmt_value(text, &notif_env))
@@ -3042,8 +3042,8 @@ fn apply_remove_tags(
             return Ok(PageEffectResult::default());
         };
         let mut notif_env = Env::new();
-        notif_env.insert("tag", EvalValue::String(resolved_path.clone()));
-        notif_env.insert("valeur", old_value);
+        let _ = notif_env.insert("tag", EvalValue::String(resolved_path.clone()));
+        let _ = notif_env.insert("valeur", old_value);
         let notif_env = mk_character_base_env(character, formula, env)?
             .expand(notif_env)
             .with_parent(env);
@@ -3066,7 +3066,7 @@ fn apply_remove_tags(
         let charenv = mk_character_env(character, formula, env)?;
         let base_env = charenv.merged(env);
         let mut tenv = Env::new();
-        tenv.insert("tag", EvalValue::String(tag.clone()));
+        let _ = tenv.insert("tag", EvalValue::String(tag.clone()));
         tenv = base_env.expand(tenv);
         let resolved_path = if let Some(path) = &path {
             let resolved_path = resolve_tag_path(path, formula, &tenv)?;
@@ -3075,11 +3075,11 @@ fn apply_remove_tags(
         let Some(old_value) = character.remove_tag_value(&resolved_path)? else {
             continue;
         };
-        tenv.insert("tag", EvalValue::String(resolved_path.into_iter().map(|p| match p {
+        let _ = tenv.insert("tag", EvalValue::String(resolved_path.into_iter().map(|p| match p {
             TagPathSegment::Key(key) => key,
             TagPathSegment::Index(index) => index.to_string().into(),
         }).collect::<Vec<_>>().join(".").into()));
-        tenv.insert("valeur", old_value);
+        let _ = tenv.insert("valeur", old_value);
         let notice = notification.clone()
             .map(|text| formula.fmt_value(text, &tenv))
             .transpose()?
@@ -3100,10 +3100,10 @@ fn apply_remove_tags(
 /// mutating the source character, page, item, or state.
 fn tag_notification_env(tag: &str, value: EvalValue, old_value: EvalValue) -> Env<'static> {
     let mut env = Env::new();
-    env.insert("tag", EvalValue::String(tag.to_owned().into()));
-    env.insert("valeur", value);
-    env.insert("ancienne", old_value.clone());
-    env.insert("ancienne_valeur", old_value);
+    let _ = env.insert("tag", EvalValue::String(tag.to_owned().into()));
+    let _ = env.insert("valeur", value);
+    let _ = env.insert("ancienne", old_value.clone());
+    let _ = env.insert("ancienne_valeur", old_value);
     env
 }
 
@@ -3165,8 +3165,8 @@ fn simple_notification(
     env: &Env,
 ) -> Result<Vec<Arc<str>>> {
     let mut nenv = Env::new();
-    nenv.insert("ancienne", ancienne);
-    nenv.insert("valeur", valeur);
+    let _ = nenv.insert("ancienne", ancienne);
+    let _ = nenv.insert("valeur", valeur);
     let charenv = mk_character_env(character, formula, env)?;
     let nenv = nenv.with_parent(env).with_parent(&charenv);
     let notif = notification
@@ -3239,7 +3239,7 @@ where
         for (index, choice) in choices.into_iter().enumerate() {
             let value = formula.resolve_formula(&choice.value, env)?;
             let mut env = env.clone();
-            env.insert("valeur", value.clone());
+            let _ = env.insert("valeur", value.clone());
             let value_diagnostic = value.diagnostic();
             let value = value
                 .try_into()
