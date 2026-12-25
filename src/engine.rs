@@ -646,16 +646,16 @@ impl Game {
             // extract page and connection tags from the environment for conditional evaluation
             let evaluated_page_tags = match base_env.get("page") {
                 Some(EvalValue::Dict(tags)) => tags.clone(),
-                _ => Arc::new(IndexMap::new()),
+                _ => IndexMap::new().into(),
             };
             let evaluated_connection_tags = match base_env.get("connexion") {
                 Some(EvalValue::Dict(tags)) => tags.clone(),
-                _ => Arc::new(IndexMap::new()),
+                _ => IndexMap::new().into(),
             };
             if !cell.applies_with_env(
                 character,
-                evaluated_page_tags,
-                evaluated_connection_tags,
+                &evaluated_page_tags,
+                &evaluated_connection_tags,
                 &self.tale,
                 &mut self.formula,
                 base_env,
@@ -827,7 +827,7 @@ impl Game {
             let mut empty_connection_env = Env::new();
             let _ = empty_connection_env.insert(
                 "connexion",
-                EvalValue::Dict(Arc::new(IndexMap::new())),
+                EvalValue::dict(IndexMap::new().into()),
             );
             let connection_env =
                 Env::merge(&[&empty_connection_env, incoming_connection_env]).solidified();

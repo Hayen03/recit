@@ -9,7 +9,7 @@ use crate::character::Character;
 use crate::effects::Deferred;
 use crate::formula::{json_to_eval_value, mk_character_env, mk_new_condition_env, mk_new_item_env};
 use formulas::{
-    Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine, split_fmt_str, value_or_formula
+    Dict, Engine as FormulaEngine, Env, Key as EvalKey, Value as EvalValue, split_fmt_str, value_or_formula
 };
 use crate::json_util::{object, required_string, string_list, value_or};
 use crate::model::{ConditionInstance, ItemStack, collect_traits, eval_traits};
@@ -320,8 +320,8 @@ impl Conditional {
     pub fn matches(
         &self,
         character: &Character,
-        page_tags: Arc<IndexMap<EvalKey, EvalValue>>,
-        connection_tags: Arc<IndexMap<EvalKey, EvalValue>>,
+        page_tags: &Dict,
+        connection_tags: &Dict,
         tale: &crate::model::Tale,
         formula: &mut FormulaEngine,
         additional_env: &Env,
@@ -330,7 +330,7 @@ impl Conditional {
             match self {
             Self::And(values) => {
                 for value in values.iter() {
-                    if !value.matches(character, page_tags.clone(), connection_tags.clone(), tale, formula, additional_env)
+                    if !value.matches(character, page_tags, connection_tags, tale, formula, additional_env)
                         .with_context(|| "Error evaluating AND condition")? {
                         return Ok(false);
                     }
@@ -339,7 +339,7 @@ impl Conditional {
             }
             Self::Or(values) => {
                 for value in values.iter() {
-                    if value.matches(character, page_tags.clone(), connection_tags.clone(), tale, formula, additional_env)
+                    if value.matches(character, page_tags, connection_tags, tale, formula, additional_env)
                         .with_context(|| "Error evaluating OR condition")? {
                         return Ok(true);
                     }
@@ -441,7 +441,7 @@ impl Conditional {
                 Ok(formula.random_percent() < weight as f64)
             }
             Self::PageTag(filter) => {
-                let env = conditional_env(character, page_tags.clone(), formula, additional_env)?;
+                let env = conditional_env(character, page_tags, formula, additional_env)?;
                 for (tag, value) in page_tags.iter() {
                     let EvalKey(EvalValue::String(tag)) = tag else {
                         bail!("Le tag de page doit être une chaîne de caractères");
@@ -453,7 +453,7 @@ impl Conditional {
                 Ok(false)
             },
             Self::ConnectionTag(filter) => {
-                let env = conditional_env(character, page_tags.clone(), formula, additional_env)?;
+                let env = conditional_env(character, page_tags, formula, additional_env)?;
                 for (tag, value) in connection_tags.iter() {
                     let EvalKey(EvalValue::String(tag)) = tag else {
                         bail!("Le tag de connexion doit être une chaîne de caractères");
@@ -476,12 +476,12 @@ impl Conditional {
 /// mutating the source character, page, item, or state.
 fn conditional_env<'a>(
     character: &Character,
-    page_tags: Arc<IndexMap<EvalKey, EvalValue>>,
+    page_tags: &Dict,
     formula: &mut FormulaEngine,
     additional_env: &'a Env<'a>,
 ) -> Result<Env<'a>> {
     let mut env = mk_character_env(character, formula, additional_env)?;
-    let _ = env.insert("page", EvalValue::Dict(page_tags.clone()));
+    let _ = env.insert("page", EvalValue::dict(page_tags.clone()));
     Ok(env.with_parent(additional_env))
 }
 

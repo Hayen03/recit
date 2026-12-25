@@ -10,7 +10,7 @@ use crate::character::Character;
 use crate::engine::{Interaction, Terminal};
 use crate::filters::{CheckFilter, ConditionFilter, Conditional, ItemFilter, TagFilter};
 use crate::formula::{dict_to_map, json_to_eval_value, mk_character_base_env, mk_character_env, mk_condition_env, mk_item_env, mk_partial_condition_env, mk_partial_item_env, resolve_formula_quantity};
-use formulas::{Env, Key as EvalKey, Value as EvalValue, Engine as FormulaEngine, split_fmt_str, value_or_formula};
+use formulas::{Dict, Engine as FormulaEngine, Env, Key as EvalKey, Value as EvalValue, split_fmt_str, value_or_formula};
 use crate::json_util::{
     object, optional_string, required_string, required_value, value_or,
 };
@@ -187,8 +187,8 @@ impl ConditionEffect {
                         Some(attr) => EvalValue::String(attr.clone()),
                         None => EvalValue::Null,
                     });
-                    check.insert(EvalKey("traits".into()), EvalValue::List(traits.iter().cloned().map(|s| EvalValue::String(s.into())).collect()));
-                    let _ = env.insert("test", EvalValue::Dict(Arc::from(check)));
+                    check.insert(EvalKey("traits".into()), EvalValue::list(traits.iter().cloned().map(|s| EvalValue::String(s.into())).collect()));
+                    let _ = env.insert("test", EvalValue::dict(check.into()));
                 }
                 if let Some(filter) = filter {
                     if !filter.matches(attribute, traits, &env, formula)? {
@@ -330,12 +330,12 @@ impl Cell {
             EvalValue::List(values) => values
                 .iter()
                 .map(|value| match value {
-                    EvalValue::Dict(_) => Ok(Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)),
+                    EvalValue::Dict { .. } => Ok(Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)),
                     EvalValue::Func(_) => Ok(Deferred::Formula(value.clone())),
                     other => bail!("{context} doit être un tableau de cellules ou de formules, pas {other:?}"),
                 })
                 .collect::<Result<Vec<_>>>(),
-            EvalValue::Dict(_) => Ok(vec![Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)]),
+            EvalValue::Dict { .. } => Ok(vec![Deferred::Literal(Self::from_dict(value).with_context(|| "Erreur en parsant une cellule")?)]),
             _ => bail!("{context} doit être un tableau de cellules ou de formules"),
         }
     }
@@ -440,7 +440,7 @@ impl Cell {
         let trigger = match data.get(&EvalKey::from("conditions")) {
             None | Some(EvalValue::Null) => None,
             Some(EvalValue::List(values)) if values.is_empty() => None,
-            Some(EvalValue::Dict(values)) if values.is_empty() => None,
+            Some(EvalValue::Dict(map)) if map.is_empty() => None,
             Some(value) => Some(Conditional::from_dict(&value)?),
             //_ => bail!("Le champ `conditions` d'une cellule doit être un tableau ou un objet"),
         };
@@ -507,8 +507,8 @@ impl Cell {
     pub fn applies(
         &self,
         character: &Character,
-        page_tags: Arc<IndexMap<EvalKey, EvalValue>>,
-        connection_tags: Arc<IndexMap<EvalKey, EvalValue>>,
+        page_tags: &Dict,
+        connection_tags: &Dict,
         tale: &Tale,
         formula: &mut FormulaEngine,
     ) -> Result<bool> {
@@ -536,8 +536,8 @@ impl Cell {
     pub fn applies_with_env(
         &self,
         character: &Character,
-        page_tags: Arc<IndexMap<EvalKey, EvalValue>>,
-        connection_tags: Arc<IndexMap<EvalKey, EvalValue>>,
+        page_tags: &Dict,
+        connection_tags: &Dict,
         tale: &Tale,
         formula: &mut FormulaEngine,
         additional_env: &Env,
@@ -586,7 +586,7 @@ impl Cell {
             EvalValue::Dict(map) => Some(map.clone()),
             _ => None,
         }).unwrap_or_else(|| IndexMap::new().into());
-        if !self.applies_with_env(character, page_tags, connection_tags, tale, formula, env)? {
+        if !self.applies_with_env(character, &page_tags, &connection_tags, tale, formula, env)? {
             return Ok(CellResult {
                 applied: false,
                 results: Vec::new(),
@@ -2395,11 +2395,11 @@ impl PageEffect {
         //let base_env = env.merged(&character.env());
         let mut notifs = Vec::new();
         for index in indices {
-            let old_metadata = EvalValue::Dict(character.conditions[index].data.clone());
+            let old_metadata = EvalValue::Dict(character.conditions[index].data.clone().into());
             let env = mk_partial_condition_env(&character.conditions[index])
                 .with_context(|| "Erreur en construisant l'environement d'objet dans l'effet 'modifier etat'")?
                 .expand(mk_character_base_env(character, formula, env)?).with_parent(env);
-            let new_data = resolve_map(updates.clone(), &env, formula)?;
+            let new_data = resolve_map(&updates, &env, formula)?;
             {
                 let condition = &mut character.conditions[index];
                 let work = Arc::make_mut(&mut condition.data);
@@ -2544,12 +2544,12 @@ impl PageEffect {
         //let base_env = env.merged(&character.env());
         let mut notifs = Vec::new();
         for index in indices {
-            let old_metadata = EvalValue::Dict(character.inventory[index].data.clone());
+            let old_metadata = EvalValue::dict(character.inventory[index].data.clone().into());
             let env = mk_character_base_env(character, formula, oenv)?.with_parent(oenv);
             let ienv = mk_partial_item_env(&character.inventory[index])
                 .with_context(|| "Erreur en évaluant l'environement d'objet pour l'effet 'modifier objet'")?;
             let env = env.expand(ienv);
-            let new_data = resolve_map(updates.clone(), &env, formula)?;
+            let new_data = resolve_map(&updates, &env, formula)?;
             for (key, value) in new_data {
                 let work = Arc::make_mut(&mut character.inventory[index].data);
                 work.insert(key, value);
@@ -2583,7 +2583,7 @@ impl PageEffect {
 /// Evaluates deferred formulas exactly once against the supplied environment and returns
 /// the resolved value without recursively evaluating strings produced by that formula.
 fn resolve_map(
-    values: Arc<IndexMap<EvalKey, EvalValue>>,
+    values: &IndexMap<EvalKey, EvalValue>,
     env: &Env,
     formula: &mut FormulaEngine,
 ) -> Result<IndexMap<EvalKey, EvalValue>> {
@@ -2716,7 +2716,7 @@ fn write_nested_tag_value(
     }
     match (current, segment) {
         (EvalValue::Dict(values), TagPathSegment::Key(key)) => {
-            let work = Arc::make_mut(values);
+            let work = values.make_mut();
             if remaining.is_empty() {
                 work.insert(EvalKey(key.clone().into()), value);
                 return Ok(());
@@ -2747,7 +2747,7 @@ fn write_nested_tag_value(
                 new_vec.resize(*index + 1, EvalValue::Null);
                 *values = new_vec.into();
             }
-            let work = Arc::make_mut(values);
+            let work = values.make_mut();
             if remaining.is_empty() {
                 work[*index] = value;
                 return Ok(());

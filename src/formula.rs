@@ -398,8 +398,8 @@ pub fn mk_new_item_env(item: &ItemStack, formula: &mut FormulaEngine, env: &Env)
     map.insert(EvalKey(EvalValue::from("nom")), name.clone().into());
     map.insert(EvalKey(EvalValue::from("description")), description.clone().into());
     map.insert(EvalKey(EvalValue::from("quantite")), EvalValue::from(quantity));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.clone()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.clone()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::list(traits.clone().into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::dict(data.clone().into()));
 
     let mut env = Env::new();
 
@@ -414,8 +414,8 @@ pub fn mk_new_item_env(item: &ItemStack, formula: &mut FormulaEngine, env: &Env)
     let _ = env.insert("nom", name.into());
     let _ = env.insert("description", description.into());
     let _ = env.insert("quantite", quantity.into());
-    let _ = env.insert("traits", EvalValue::List(traits));
-    let _ = env.insert("donnees", EvalValue::Dict(data));
+    let _ = env.insert("traits", EvalValue::list(traits.into()));
+    let _ = env.insert("donnees", EvalValue::dict(data.into()));
     let _ = env.insert("objet", EvalValue::Dict(map.into()));
 
     Ok(env)
@@ -603,15 +603,15 @@ pub fn mk_new_condition_env(condition: &ConditionInstance, formula: &mut Formula
     let _ = env.insert("id", EvalValue::from(id.clone()));
     let _ = env.insert("nom", EvalValue::from(name.clone()));
     let _ = env.insert("description", EvalValue::from(description.clone()));
-    let _ = env.insert("traits", EvalValue::List(traits.clone()));
-    let _ = env.insert("donnees", EvalValue::Dict(data.clone()));
+    let _ = env.insert("traits", EvalValue::list(traits.clone().into()));
+    let _ = env.insert("donnees", EvalValue::dict(data.clone().into()));
 
     let mut map: IndexMap<EvalKey, EvalValue> = IndexMap::new();
     map.insert(EvalKey(EvalValue::from("id")), EvalValue::from(id));
     map.insert(EvalKey(EvalValue::from("nom")), EvalValue::from(name));
     map.insert(EvalKey(EvalValue::from("description")), EvalValue::from(description));
-    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::List(traits.clone()));
-    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::Dict(data.clone()));
+    map.insert(EvalKey(EvalValue::from("traits")), EvalValue::list(traits.clone().into()));
+    map.insert(EvalKey(EvalValue::from("donnees")), EvalValue::dict(data.clone().into()));
 
     let _ = env.insert("etat", EvalValue::Dict(map.into()));
     Ok(env)

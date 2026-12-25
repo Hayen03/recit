@@ -322,7 +322,7 @@ impl Character {
     pub fn save(&self) -> Result<SavedCharacter> {
         let mut story_tags = IndexMap::new();
         for (tag, value) in self.story_tags.iter() {
-            story_tags.insert(tag.0.display_raw(), value.into());
+            story_tags.insert(tag.0.display_raw(), value.try_into()?);
         }
         let mut stacks = Vec::new();
         for stack in &self.inventory {
@@ -334,8 +334,8 @@ impl Character {
                 item_id: String::from(stack.item.id.as_ref()),
                 quantity: stack.quantity,
                 data: dict_to_map(data)?.into_iter()
-                    .map(|(k, v)| (String::from(k.as_ref()), EvalValueSerializer::from(&v)))
-                    .collect(),
+                    .map(|(k, v)| Ok((String::from(k.as_ref()), EvalValueSerializer::try_from(&v)?)))
+                    .collect::<Result<IndexMap<_, _>>>()?,
             });
         }
         let mut conditions = Vec::new();
@@ -345,8 +345,8 @@ impl Character {
                 data.insert(key.clone(), value.clone());
             }
             let data = dict_to_map(data)?.into_iter()
-                .map(|(k, v)| (String::from(k.as_ref()), EvalValueSerializer::from(&v)))
-                .collect::<IndexMap<_, _>>();
+                .map(|(k, v)| Ok((String::from(k.as_ref()), EvalValueSerializer::try_from(&v)?)))
+                .collect::<Result<IndexMap<_, _>>>()?;
             conditions.push(SavedCondition {
                 id: condition.template.id.as_ref().into(),
                 data,
@@ -460,11 +460,11 @@ impl Character {
         while !parts.is_empty() {
             current_id = parts.remove(0);
             match (current_value, current_id.parse::<usize>()) {
-                (EvalValue::Dict(_map), Ok(_)) => {
+                (EvalValue::Dict { .. }, Ok(_)) => {
                     bail!("Le tag '{current_id}' est un objet et ne peut pas être indexé par un entier");
                 }
                 (EvalValue::Dict(map), Err(_)) => {
-                    let work = Arc::make_mut(map);
+                    let work = map.make_mut();
                     current_value = match work.entry(EvalKey(current_id.into())) {
                         Entry::Occupied(entry) => entry.into_mut(),
                         Entry::Vacant(entry) => {
@@ -476,7 +476,7 @@ impl Character {
                         },
                     };
                 }
-                (EvalValue::List(array), Ok(index)) => {
+                (EvalValue::List (array), Ok(index)) => {
                     if index >= array.len() {
                         if create_path {
                             let mut work = array.to_vec();
@@ -487,9 +487,9 @@ impl Character {
                             bail!("L'index {index} est hors limites pour le tableau '{current_id}' et le chemin ne peut pas être créé");
                         }
                     }
-                    current_value = &mut Arc::make_mut(array)[index];
+                    current_value = &mut array.make_mut()[index];
                 }
-                (EvalValue::List(_), Err(_)) => {
+                (EvalValue::List { .. }, Err(_)) => {
                     bail!("Le tag '{current_id}' est un tableau et ne peut pas être indexé par une chaîne de caractères");
                 }
                 _ => {
@@ -535,11 +535,11 @@ impl Character {
         while !parts.is_empty() {
             current_id = parts.remove(0);
             match (current_value, current_id.clone()) {
-                (EvalValue::Dict(_map), TagPathSegment::Index(_)) => {
+                (EvalValue::Dict { .. }, TagPathSegment::Index(_)) => {
                     bail!("Le tag '{current_path}' est un objet et ne peut pas être indexé par un entier");
                 }
                 (EvalValue::Dict(map), TagPathSegment::Key(key)) => {
-                    let work = Arc::make_mut(map);
+                    let work = map.make_mut();
                     current_value = match work.entry(EvalKey(EvalValue::String(key.into()))) {
                         Entry::Occupied(entry) => {
                             if parts.is_empty() {
@@ -562,10 +562,10 @@ impl Character {
                         *array = work.into();
                         return Ok(Some(rem));
                     }
-                    let work = Arc::make_mut(array);
+                    let work = array.make_mut();
                     current_value = &mut work[idx];
                 }
-                (EvalValue::List(_), TagPathSegment::Key(_)) => {
+                (EvalValue::List { .. }, TagPathSegment::Key(_)) => {
                     bail!("Le tag '{current_path}' est un tableau et ne peut pas être indexé par une chaîne de caractères");
                 }
                 _ => {
@@ -593,11 +593,11 @@ fn insert_next<'a>(
                 let mut array = Vec::new();
                 array.resize(index + 1, EvalValue::Null);
                 array[index] = default_value.clone();
-                entry.insert(EvalValue::List(array.into()))
+                entry.insert(EvalValue::list(array.into()))
             } else {
                 let mut map = IndexMap::new();
                 map.insert(EvalKey(EvalValue::from(next_id)), default_value.clone());
-                entry.insert(EvalValue::Dict(map.into()))
+                entry.insert(EvalValue::dict(map.into()))
             }
         }
         None => entry.insert(default_value.clone()),
@@ -693,7 +693,7 @@ mod tests {
         let mut character = Character::new(&tale.attributes, None);
         let env = &mk_character_base_env(&character, &mut formula, &Env::new()).expect("Formula failed");
         let condition = tale.conditions["veille"]
-            .instantiate(&formulas::Value::Dict(IndexMap::new().into()), &mut formula, &env)
+            .instantiate(&formulas::Value::dict(IndexMap::new().into()), &mut formula, &env)
             .unwrap();
         character.conditions.push(condition);
 

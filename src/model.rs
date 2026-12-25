@@ -9,7 +9,7 @@ use crate::engine::CAPTURE_IGNORE;
 use crate::filters::{ConditionFilter, Conditional};
 use crate::formula::{dict_to_map, json_to_eval_value, mk_character_env, mk_connection_env, mk_partial_condition_env, mk_partial_item_env, mk_tale_env};
 use formulas::{
-    Engine as FormulaEngine, Env, Key as EvalKey, Value as EvalValue, split_fmt_str, value_or_formula
+    Dict, Engine as FormulaEngine, Env, Key as EvalKey, Value as EvalValue, split_fmt_str, value_or_formula
 };
 use crate::images::ImageRegistry;
 use crate::json_util::{
@@ -466,7 +466,7 @@ fn eval_initial_tags(initial_tags: IndexMap<Arc<str>, EvalValue>, data: &IndexMa
     let map: IndexMap<EvalKey, EvalValue> = data.iter()
         .map(|(k, v)| (EvalKey(EvalValue::String(k.clone().into())), v.clone()))
         .collect();
-    let _ = env.insert("recit", EvalValue::Dict(Arc::new(map)));
+    let _ = env.insert("recit", EvalValue::dict(map.into()));
     let mut resolved_tags = IndexMap::new();
     for (key, value) in initial_tags {
         let resolved = resolve_initial_tags(&value, &mut formula, &env)
@@ -692,7 +692,7 @@ impl ItemStack {
                 format!(
                     "Résolution du nom de l'objet `{}` avec données {}",
                     self.item.id,
-                    EvalValue::Dict(self.data.clone()).diagnostic()
+                    EvalValue::dict(self.data.clone().into()).diagnostic()
                 )
             })
     }
@@ -717,7 +717,7 @@ impl ItemStack {
                 format!(
                     "Résolution de la description de l'objet `{}` avec données {}",
                     self.item.id,
-                    EvalValue::Dict(self.data.clone()).diagnostic()
+                    EvalValue::dict(self.data.clone().into()).diagnostic()
                 )
             })
     }
@@ -831,24 +831,24 @@ impl ConditionTemplate {
             let cenv = {
                 let mut obj = IndexMap::new();
                 obj.insert(EvalKey("id".into()), EvalValue::String(self.id.clone()));
-                obj.insert(EvalKey("donnees".into()), EvalValue::Dict(merged.clone()));
+                obj.insert(EvalKey("donnees".into()), EvalValue::dict(merged.clone().into()));
 
                 let mini_env = {
                     let map = Arc::new(dict_to_map(shadow.clone())?);
                     let mut mini_env = Env::from_arc(map)?
                         .with_parent(env);
-                    let _ = mini_env.insert("etat", EvalValue::Dict(Arc::from(obj.clone())));
+                    let _ = mini_env.insert("etat", EvalValue::dict(obj.clone().into()));
                     mini_env
                 };
                 let traits = eval_traits(&self.traits, formula, &mini_env)
                     .with_context(|| format!("Erreur en évaluant les traits d'une instance de l'etat {}", self.id))?;
                 obj.insert(
                     EvalKey("traits".into()),
-                    EvalValue::List(traits),
+                    EvalValue::list(traits.into()),
                 );
 
                 let mut cenv = Env::new();
-                let _ = cenv.insert("etat", EvalValue::Dict(Arc::from(obj)));
+                let _ = cenv.insert("etat", EvalValue::dict(obj.into()));
                 cenv.with_parent(env)
             };
             *value = formula
@@ -889,7 +889,7 @@ impl ConditionInstance {
                 format!(
                     "Résolution du nom de l'état `{}` avec données {}",
                     self.template.id,
-                    EvalValue::Dict(self.data.clone()).diagnostic()
+                    EvalValue::dict(self.data.clone().into()).diagnostic()
                 )
             })
     }
@@ -908,7 +908,7 @@ impl ConditionInstance {
                 format!(
                     "Résolution de la description de l'état `{}` avec données {}",
                     self.template.id,
-                    EvalValue::Dict(self.data.clone()).diagnostic()
+                    EvalValue::dict(self.data.clone().into()).diagnostic()
                 )
             })
     }
@@ -1341,8 +1341,8 @@ impl Connection {
     pub fn valid(
         &self,
         character: &Character,
-        page_tags: Arc<IndexMap<EvalKey, EvalValue>>,
-        connection_tags: Arc<IndexMap<EvalKey, EvalValue>>,
+        page_tags: &Dict,
+        connection_tags: &Dict,
         tale: &Tale,
         env: &Env,
         formula: &mut FormulaEngine,
@@ -1455,7 +1455,7 @@ impl Connection {
             "test",
             check_result
                 .as_ref()
-                .map(|result| EvalValue::Dict(Arc::from(result.into_dict())))
+                .map(|result| EvalValue::dict(result.into_dict().into()))
                 .unwrap_or(EvalValue::Null),
         );
 
@@ -1569,15 +1569,15 @@ impl Page {
         // extract page and connection tags from the environment, defaulting to empty if not present
         let evaluated_page_tags = match env.get("page") {
             Some(EvalValue::Dict(tags)) => tags.clone(),
-            _ => Arc::new(IndexMap::new()),
+            _ => Arc::new(IndexMap::new()).into(),
         };
         let evaluated_connection_tags = match env.get("connexion") {
             Some(EvalValue::Dict(tags)) => tags.clone(),
-            _ => Arc::new(IndexMap::new()),
+            _ => Arc::new(IndexMap::new()).into(),
         };
         for (index, connection) in candidates.into_iter().enumerate() {
             if connection
-                .valid(character, evaluated_page_tags.clone(), evaluated_connection_tags.clone(), tale, env, formula)
+                .valid(character, &evaluated_page_tags, &evaluated_connection_tags, tale, env, formula)
                 .with_context(|| {
                     format!("Connexion #{} de la page `{}`", index + 1, self.id)
                 })?
